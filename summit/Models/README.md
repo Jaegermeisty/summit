@@ -16,7 +16,7 @@ In‑app purchase (non‑consumable) Product ID: **com.mathias.summit**
 5. Log sets/reps/weight
 
 The app should make it effortless to train from the **active plan**:
-- On launch, the home screen should surface **"Start Next Workout"** based on the last completed session.
+- On launch, the home screen should surface the **next workout** based on the last completed session, with a clear **Start Workout** CTA.
 - Users can still manually pick a different workout if they want to skip or change the order.
 - Analytics should support **global exercise history** across all plans (e.g., Bench Press progress continues even after switching plans).
 - During a workout, show **last performance for this specific workout day** (same exercise template), not global history.
@@ -30,8 +30,8 @@ The app should make it effortless to train from the **active plan**:
 - Canonical exercise catalog with case-insensitive matching and suggestions.
 - Auto-fill target weight from last known template/log (when creating exercises).
 - Active plan card on Home with "Start Workout".
-- Session flow with per-set logging and last performance per workout/day.
-- History list with edit capability (free: last session; Pro: last 5 + load more).
+- Session flow with per-set logging, exercise notes, and last performance per workout/day.
+- History list with edit capability (free: last 3 sessions; Pro: last 5 + load more).
 - Session completion toast on finish.
 - Phases (blocks) for plans, with active phase selection and phase-aware next workout.
 - Plan archive + restore (archived plans hidden from Home and Analytics).
@@ -45,7 +45,7 @@ The app should make it effortless to train from the **active plan**:
   - Mark exercises as bodyweight with an adjustable factor (e.g., push-ups default 0.70)
   - Per-session bodyweight entry with optional external weight
   - Analytics/plan scores use effective load (bodyweight × factor + external)
-- StoreKit 2 paywall that gates Analytics + full History (free saves sessions but only shows the latest)
+- StoreKit 2 paywall that gates Analytics + full History (free saves sessions but only shows the latest 3)
 - StoreKit config file works locally; sandbox auth on simulator can be flaky (validate on device/TestFlight before release)
 - Disable StoreKit configuration (set to None) before archiving or uploading to App Store Connect
 - Settings screen with unit toggle (kg/lb), Pro status, support, and privacy links
@@ -69,13 +69,11 @@ The app should make it effortless to train from the **active plan**:
 
 These are **intended features**, not yet implemented:
 
-- Paywall:
-  - Free: create plans/workouts, track sessions, see only the latest completed session
-  - Pro (one-time purchase): full history + analytics (unlocks past data)
-  - In-progress session data should persist even if the app is backgrounded or closed
 - Plan comparison view (later release)
+- Exercise search/filter improvements in Analytics
 - Long-term migration strategy (SwiftData schema changes)
 - Optional iCloud sync (CloudKit) for multi-device access
+- App Store release prep / production polish
 
 ## MVP Roadmap (Checklist)
 
@@ -87,7 +85,7 @@ Foundation
 - [x] Add exercise creation UI
 - [x] Add exercise editing UI
 - [x] Active plan selection (single active plan)
-- [x] Home screen "Start Next Workout"
+- [x] Home screen next-workout card + "Start Workout" CTA
 - [x] Plan phases (blocks) + active phase selection
 - [x] Tab bar navigation (Home + Analytics)
 
@@ -96,8 +94,9 @@ Logging
 - [x] Per-set logging UI (weight + reps)
 - [x] Show last performance for the **same workout/day** (exercise template) to guide weight selection
 - [x] Persist session progress during app background/close
+- [x] Show exercise notes during active workout sessions
 - [x] Gate full history behind Pro (free shows only the latest session)
-- [x] History list with edit capability (free last session, Pro last 5 + load more)
+- [x] History list with edit capability (free last 3 sessions, Pro last 5 + load more)
 - [x] Session completed toast
 - [x] Delete confirmations for workouts, phases, and exercises (exercise history kept)
 
@@ -115,20 +114,19 @@ Monetization
 1. App Store assets + release prep (icon, launch screen, screenshots, metadata).
 2. Optional iCloud sync (CloudKit) for multi-device access.
 3. Plan comparison view (later release).
-4. Long-term migration strategy (SwiftData schema changes).
-5. Final UI polish pass after assets are in (small spacing/color tweaks).
+4. Exercise search/filter improvements in Analytics.
+5. Long-term migration strategy (SwiftData schema changes).
+6. Final UI polish pass after assets are in (small spacing/color tweaks).
 
 ## Model Files
 
 ### Core Models
-- `WorkoutPlan.swift` -- top-level program container (includes `isActive`)
 - `WorkoutPlan.swift` -- top-level program container (includes `isActive`, `isArchived`)
 - `PlanPhase.swift` -- phase/block within a plan (includes `isActive`, linked via `planId`)
 - `Workout.swift` -- workout day within a plan (linked via `planId`, optionally `phaseId`)
-- `ExerciseDefinition.swift` -- canonical exercise catalog entry (case-insensitive unique)
 - `ExerciseDefinition.swift` -- includes bodyweight settings (`usesBodyweight`, `bodyweightFactor`, `lastBodyweightKg`)
 - `Exercise.swift` -- exercise template within a workout (has `workoutId` for queries + `@Relationship` for cascade delete)
-- `WorkoutSession.swift` -- completed workout instance (historical record)
+- `WorkoutSession.swift` -- workout instance that can be in progress or completed
 - `ExerciseLog.swift` -- logged exercise data (external weight + bodyweight fields + reps per set, reps stored as encoded data, has `sessionId` for queries + `@Relationship` for cascade delete)
 - `BodyWeightLog.swift` -- body weight tracking over time
 

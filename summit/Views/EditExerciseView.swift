@@ -62,171 +62,107 @@ struct EditExerciseView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                formBackground
+            WorkoutFormPage(
+                title: "Edit exercise",
+                subtitle: "Update the targets for this movement.",
+                actionTitle: "Save changes",
+                canSubmit: isFormValid,
+                onCancel: { dismiss() },
+                onSubmit: saveChanges
+            ) {
+                WorkoutFormCard(title: "Exercise name", helper: "This name appears in your workouts and history.") {
+                    TextField("Name your exercise", text: $exerciseName)
+                        .textInputAutocapitalization(.words)
+                        .focused($focusedField, equals: .name)
+                        .workoutFormInput()
+                }
 
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
-                        formHeader
-
-                        fieldCard(
-                            title: "Name",
-                            helper: "Update the exercise label shown in your workouts."
-                        ) {
-                            TextField("Exercise Name", text: $exerciseName)
-                                .textInputAutocapitalization(.words)
-                                .focused($focusedField, equals: .name)
+                WorkoutFormCard(
+                    title: "Targets",
+                    helper: usesBodyweight ? "External weight is optional for weighted reps." : "Adjust the goals shown during a session."
+                ) {
+                    VStack(spacing: 13) {
+                        HStack(spacing: 8) {
+                            Text(usesBodyweight ? "External weight" : "Target weight")
+                            Spacer(minLength: 8)
+                            TextField("0", text: $targetWeight)
+                                .keyboardType(.decimalPad)
+                                .multilineTextAlignment(.trailing)
+                                .focused($focusedField, equals: .weight)
+                                .frame(width: 78, height: 44)
+                                .padding(.horizontal, 10)
+                                .background(HomeTheme.quietSurface.opacity(0.65), in: RoundedRectangle(cornerRadius: 12))
+                            Text(weightUnit.symbol).foregroundStyle(HomeTheme.secondary)
                         }
-
-                        fieldCard(
-                            title: "Targets",
-                            helper: usesBodyweight
-                                ? "External weight is optional for weighted reps."
-                                : "Adjust your goal weight, rep range, and sets."
-                        ) {
-                            VStack(spacing: 12) {
-                                HStack {
-                                    Text(usesBodyweight ? "External Weight (\(weightUnit.symbol))" : "Target Weight (\(weightUnit.symbol))")
-                                        .foregroundStyle(Color.summitTextSecondary)
-                                    Spacer()
-                                    TextField("0", text: $targetWeight)
-                                        .keyboardType(.decimalPad)
-                                        .multilineTextAlignment(.trailing)
-                                        .focused($focusedField, equals: .weight)
-                                        .frame(width: 90)
-                                }
-                                .font(.custom("Avenir Next", size: 15))
-
-                                Divider()
-                                    .overlay(Color.summitTextTertiary.opacity(0.25))
-
-                                HStack(spacing: 12) {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text("Min Reps")
-                                            .font(.custom("Avenir Next", size: 12))
-                                            .foregroundStyle(Color.summitTextSecondary)
-                                        TextField("6", text: $targetRepsMin)
-                                            .keyboardType(.numberPad)
-                                            .focused($focusedField, equals: .repsMin)
-                                    }
-
-                                    Spacer()
-
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text("Max Reps")
-                                            .font(.custom("Avenir Next", size: 12))
-                                            .foregroundStyle(Color.summitTextSecondary)
-                                        TextField("8", text: $targetRepsMax)
-                                            .keyboardType(.numberPad)
-                                            .focused($focusedField, equals: .repsMax)
-                                    }
-
-                                    Spacer()
-
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text("Sets")
-                                            .font(.custom("Avenir Next", size: 12))
-                                            .foregroundStyle(Color.summitTextSecondary)
-                                        TextField("3", text: $numberOfSets)
-                                            .keyboardType(.numberPad)
-                                            .focused($focusedField, equals: .sets)
-                                    }
-                                }
-                                .font(.custom("Avenir Next", size: 15))
-                            }
-                        }
-
-                        fieldCard(
-                            title: "Bodyweight",
-                            helper: "Use for pull-ups, push-ups, dips, and other bodyweight movements."
-                        ) {
-                            VStack(spacing: 12) {
-                                Toggle("Bodyweight exercise", isOn: $usesBodyweight)
-                                    .onChange(of: usesBodyweight) { _, newValue in
-                                        if newValue {
-                                            bodyweightFactor = ExerciseDefinition.defaultBodyweightFactor(for: exerciseName)
-                                        }
-                                    }
-
-                                if usesBodyweight {
-                                    HStack {
-                                        Text("Bodyweight (\(weightUnit.symbol))")
-                                            .foregroundStyle(Color.summitTextSecondary)
-                                        Spacer()
-                                        TextField("0", text: $bodyweightKg)
-                                            .keyboardType(.decimalPad)
-                                            .multilineTextAlignment(.trailing)
-                                            .frame(width: 90)
-                                    }
-                                    .font(.custom("Avenir Next", size: 15))
-
-                                    Divider()
-                                        .overlay(Color.summitTextTertiary.opacity(0.25))
-
-                                    HStack(spacing: 8) {
-                                        Text("Bodyweight factor")
-                                            .font(.custom("Avenir Next", size: 14))
-                                            .foregroundStyle(Color.summitTextSecondary)
-                                        Button {
-                                            showingBodyweightInfo = true
-                                        } label: {
-                                            Image(systemName: "questionmark.circle")
-                                                .foregroundStyle(Color.summitTextSecondary)
-                                        }
-                                        .buttonStyle(.plain)
-
-                                        Spacer()
-
-                                        Text(String(format: "%.2f", bodyweightFactor))
-                                            .font(.custom("Avenir Next", size: 14))
-                                            .foregroundStyle(Color.summitText)
-                                    }
-
-                                    Slider(value: $bodyweightFactor, in: 0.3...1.2, step: 0.05)
-                                        .tint(Color.summitOrange)
-                                }
-                            }
-                        }
-
-                        fieldCard(
-                            title: "Notes",
-                            helper: "Optional cues or reminders for this movement."
-                        ) {
-                            TextField("Notes (optional)", text: $exerciseNotes, axis: .vertical)
-                                .lineLimit(2...4)
-                                .focused($focusedField, equals: .notes)
+                        WorkoutFormDivider()
+                        HStack(spacing: 10) {
+                            targetNumber("Min reps", value: $targetRepsMin, field: .repsMin)
+                            targetNumber("Max reps", value: $targetRepsMax, field: .repsMax)
+                            targetNumber("Sets", value: $numberOfSets, field: .sets)
                         }
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 12)
-                    .padding(.bottom, 30)
+                    .font(HomeTheme.font(15, weight: "Medium"))
+                    .foregroundStyle(HomeTheme.ink)
+                }
+
+                WorkoutFormCard(title: "Bodyweight", helper: "Use for pull-ups, push-ups, dips, and similar movements.") {
+                    VStack(alignment: .leading, spacing: 13) {
+                        Toggle("Bodyweight exercise", isOn: $usesBodyweight)
+                            .font(HomeTheme.font(15, weight: "Medium"))
+                            .tint(HomeTheme.orange)
+                            .onChange(of: usesBodyweight) { _, newValue in
+                                if newValue {
+                                    bodyweightFactor = ExerciseDefinition.defaultBodyweightFactor(for: exerciseName)
+                                }
+                            }
+
+                        if usesBodyweight {
+                            WorkoutFormDivider()
+                            HStack(spacing: 8) {
+                                Text("Bodyweight")
+                                Spacer(minLength: 8)
+                                TextField("0", text: $bodyweightKg)
+                                    .keyboardType(.decimalPad)
+                                    .multilineTextAlignment(.trailing)
+                                    .frame(width: 78, height: 44)
+                                    .padding(.horizontal, 10)
+                                    .background(HomeTheme.quietSurface.opacity(0.65), in: RoundedRectangle(cornerRadius: 12))
+                                Text(weightUnit.symbol).foregroundStyle(HomeTheme.secondary)
+                            }
+                            .font(HomeTheme.font(15, weight: "Medium"))
+                            WorkoutFormDivider()
+                            HStack(spacing: 8) {
+                                Text("Bodyweight factor")
+                                Button { showingBodyweightInfo = true } label: {
+                                    Image(systemName: "questionmark.circle")
+                                        .foregroundStyle(HomeTheme.link)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("About bodyweight factor")
+                                Spacer()
+                                Text(String(format: "%.2f", bodyweightFactor))
+                                    .foregroundStyle(HomeTheme.secondary)
+                            }
+                            .font(HomeTheme.font(14, weight: "Medium"))
+                            Slider(value: $bodyweightFactor, in: 0.3...1.2, step: 0.05)
+                                .tint(HomeTheme.orange)
+                        }
+                    }
+                    .foregroundStyle(HomeTheme.ink)
+                }
+
+                WorkoutFormCard(title: "Notes", helper: "Optional cues or reminders for this movement.") {
+                    TextField("Add exercise notes", text: $exerciseNotes, axis: .vertical)
+                        .lineLimit(2...4)
+                        .focused($focusedField, equals: .notes)
+                        .workoutFormInput(minHeight: 82)
                 }
             }
-            .navigationTitle("Edit Exercise")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbar(.hidden, for: .navigationBar)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        dismiss()
-                    }
-                    .foregroundStyle(Color.summitTextSecondary)
-                }
-
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        saveChanges()
-                    }
-                    .disabled(!isFormValid)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(isFormValid ? Color.summitOrange : Color.summitTextTertiary)
-                }
-
                 ToolbarItem(placement: .keyboard) {
-                    Button("Done") {
-                        focusedField = nil
-                    }
-                    .foregroundStyle(Color.summitOrange)
+                    Button("Done") { focusedField = nil }
+                        .foregroundStyle(HomeTheme.link)
                 }
             }
             .alert("Bodyweight factor", isPresented: $showingBodyweightInfo) {
@@ -237,72 +173,17 @@ struct EditExerciseView: View {
         }
     }
 
-    private var formHeader: some View {
+    private func targetNumber(_ title: String, value: Binding<String>, field: Field) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Edit your exercise")
-                .font(.custom("Avenir Next", size: 22))
-                .fontWeight(.semibold)
-                .foregroundStyle(Color.summitText)
-        }
-    }
-
-    private func fieldCard<Content: View>(
-        title: String,
-        helper: String? = nil,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
             Text(title)
-                .font(.custom("Avenir Next", size: 13))
-                .fontWeight(.semibold)
-                .foregroundStyle(Color.summitTextSecondary)
-
-            content()
-                .font(.custom("Avenir Next", size: 16))
-                .foregroundStyle(Color.summitText)
-                .accentColor(Color.summitOrange)
-                .textFieldStyle(.plain)
-                .padding(12)
-                .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color.summitCardElevated)
-                )
-
-            if let helper {
-                Text(helper)
-                    .font(.custom("Avenir Next", size: 12))
-                    .foregroundStyle(Color.summitTextTertiary)
-            }
+                .font(HomeTheme.font(12, relativeTo: .caption))
+                .foregroundStyle(HomeTheme.secondary)
+            TextField("0", text: value)
+                .keyboardType(.numberPad)
+                .focused($focusedField, equals: field)
+                .workoutFormInput(minHeight: 48)
         }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Color.summitCard)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(Color.summitOrange.opacity(0.12), lineWidth: 1)
-                )
-        )
-    }
-
-    private var formBackground: some View {
-        ZStack {
-            LinearGradient(
-                colors: [
-                    Color.summitBackground,
-                    Color(hex: "#111114")
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-
-            Circle()
-                .fill(Color.summitOrange.opacity(0.12))
-                .frame(width: 220, height: 220)
-                .blur(radius: 60)
-                .offset(x: 140, y: -140)
-        }
-        .ignoresSafeArea()
+        .frame(maxWidth: .infinity)
     }
 
     private func saveChanges() {

@@ -8,6 +8,14 @@
 import Foundation
 import SwiftData
 
+enum WorkoutNamePolicy {
+    static let characterLimit = 30
+
+    static func limited(_ name: String) -> String {
+        String(name.prefix(characterLimit))
+    }
+}
+
 @Model
 final class Workout: Identifiable {
     var id: UUID

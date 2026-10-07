@@ -42,14 +42,17 @@ struct PhaseDetailView: View {
         .navigationTitle(phase.name)
         .navigationBarTitleDisplayMode(.inline)
         .environment(\.editMode, $editMode)
-        .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbarBackground(HomeTheme.canvas, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbarColorScheme(.light, for: .navigationBar)
+        .environment(\.colorScheme, .light)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     showingCreateWorkout = true
                 } label: {
                     Image(systemName: "plus")
-                        .foregroundStyle(Color.summitOrange)
+                        .foregroundStyle(HomeTheme.orange)
                 }
             }
 
@@ -84,7 +87,7 @@ struct PhaseDetailView: View {
                     }
                 } label: {
                     Image(systemName: "ellipsis.circle")
-                        .foregroundStyle(Color.summitOrange)
+                        .foregroundStyle(HomeTheme.orange)
                 }
             }
         }
@@ -179,6 +182,7 @@ struct PhaseDetailView: View {
         .listRowSeparatorTint(.clear)
         .listSectionSeparatorTint(.clear)
         .scrollContentBackground(.hidden)
+        .contentMargins(.bottom, 24, for: .scrollContent)
         .background(Color.clear)
     }
 
@@ -188,18 +192,18 @@ struct PhaseDetailView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(phase.name)
-                            .font(.custom("Avenir Next", size: 18))
+                            .font(HomeTheme.font(18))
                             .fontWeight(.semibold)
-                            .foregroundStyle(Color.summitText)
+                            .foregroundStyle(HomeTheme.ink)
 
                         Text("\(workouts.count) workout\(workouts.count == 1 ? "" : "s")")
-                            .font(.custom("Avenir Next", size: 12))
-                            .foregroundStyle(Color.summitTextSecondary)
+                            .font(HomeTheme.font(12))
+                            .foregroundStyle(HomeTheme.secondary)
 
                         if let notes = phase.notes, !notes.isEmpty {
                             Text(notes)
-                                .font(.custom("Avenir Next", size: 12))
-                                .foregroundStyle(Color.summitTextSecondary)
+                                .font(HomeTheme.font(12))
+                                .foregroundStyle(HomeTheme.secondary)
                         }
                     }
 
@@ -207,22 +211,22 @@ struct PhaseDetailView: View {
 
                     if phase.isActive {
                         Text("Active")
-                            .font(.custom("Avenir Next", size: 11))
+                            .font(HomeTheme.font(11))
                             .fontWeight(.semibold)
                             .foregroundStyle(.white)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 4)
                             .background(
                                 Capsule()
-                                    .fill(Color.summitOrange)
+                                    .fill(HomeTheme.orange)
                             )
                     } else {
                         Button("Set Active") {
                             setActivePhase()
                         }
-                        .font(.custom("Avenir Next", size: 12))
+                        .font(HomeTheme.font(12))
                         .buttonStyle(.bordered)
-                        .tint(Color.summitOrange)
+                        .tint(HomeTheme.orange)
                     }
                 }
             }
@@ -236,10 +240,10 @@ struct PhaseDetailView: View {
             if workouts.isEmpty {
                 ContentUnavailableView {
                     Label("No Workouts", systemImage: "figure.strengthtraining.traditional")
-                        .foregroundStyle(Color.summitText)
+                        .foregroundStyle(HomeTheme.ink)
                 } description: {
                     Text("Add your first workout to \(phase.name)")
-                        .foregroundStyle(Color.summitTextSecondary)
+                        .foregroundStyle(HomeTheme.secondary)
                 } actions: {
                     Button {
                         showingCreateWorkout = true
@@ -248,7 +252,7 @@ struct PhaseDetailView: View {
                             .fontWeight(.semibold)
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(Color.summitOrange)
+                    .tint(HomeTheme.orange)
                 }
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
@@ -284,44 +288,21 @@ struct PhaseDetailView: View {
         } header: {
             Text("Workouts")
                 .textCase(nil)
-                .font(.subheadline)
-                .foregroundStyle(Color.summitTextSecondary)
+                .font(HomeTheme.font(18, weight: "Bold", relativeTo: .headline))
+                .foregroundStyle(HomeTheme.ink)
                 .listRowSeparator(.hidden)
         }
     }
 
     private var phaseBackground: some View {
-        ZStack {
-            LinearGradient(
-                colors: [
-                    Color.summitBackground,
-                    Color(hex: "#111114")
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-
-            Circle()
-                .fill(Color.summitOrange.opacity(0.14))
-                .frame(width: 220, height: 220)
-                .blur(radius: 60)
-                .offset(x: 140, y: -120)
-        }
-        .ignoresSafeArea()
+        HomeCanvas()
     }
 
     private func infoCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         content()
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(Color.summitCard)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .stroke(Color.summitOrange.opacity(0.12), lineWidth: 1)
-                    )
-            )
+            .homeRaisedSurface()
     }
 
     // MARK: - Data Loading
@@ -405,20 +386,20 @@ struct PhaseDetailView: View {
                 doneAction()
             }
             .fontWeight(.semibold)
-            .foregroundStyle(Color.summitTextSecondary)
+            .foregroundStyle(HomeTheme.secondary)
 
             Button("Move") {
                 moveAction()
             }
             .fontWeight(.semibold)
-            .foregroundStyle(Color.summitOrange)
+            .foregroundStyle(HomeTheme.orange)
             .disabled(!moveEnabled)
 
             Button("Copy") {
                 copyAction()
             }
             .fontWeight(.semibold)
-            .foregroundStyle(Color.summitOrange)
+            .foregroundStyle(HomeTheme.orange)
 
             Spacer()
 
@@ -429,11 +410,11 @@ struct PhaseDetailView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .background(Color.summitCard)
+        .background(HomeTheme.surface)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.summitTextTertiary.opacity(0.25), lineWidth: 1)
+                .stroke(HomeTheme.secondary.opacity(0.25), lineWidth: 1)
         )
         .padding(.horizontal, 16)
     }

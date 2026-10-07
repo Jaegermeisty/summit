@@ -27,6 +27,7 @@ private enum ActiveSheet: Identifiable {
 
 struct WorkoutPlanDetailView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject private var clipboard: ClipboardStore
     @Bindable var plan: WorkoutPlan
     @State private var workouts: [Workout] = []
@@ -59,7 +60,10 @@ struct WorkoutPlanDetailView: View {
         .navigationTitle(plan.name)
         .navigationBarTitleDisplayMode(.inline)
         .environment(\.editMode, $editMode)
-        .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbarBackground(HomeTheme.canvas, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbarColorScheme(.light, for: .navigationBar)
+        .environment(\.colorScheme, .light)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
@@ -92,7 +96,7 @@ struct WorkoutPlanDetailView: View {
                     }
                 } label: {
                     Image(systemName: "ellipsis.circle")
-                        .foregroundStyle(Color.summitOrange)
+                        .foregroundStyle(HomeTheme.orange)
                 }
             }
 
@@ -105,7 +109,7 @@ struct WorkoutPlanDetailView: View {
                     }
                 } label: {
                     Image(systemName: "plus")
-                        .foregroundStyle(Color.summitOrange)
+                        .foregroundStyle(HomeTheme.orange)
                 }
             }
         }
@@ -191,17 +195,37 @@ struct WorkoutPlanDetailView: View {
     }
 
     private var contentList: some View {
-        List(selection: $selectedWorkoutIds) {
-            planDescriptionSection
-            phaseInfoSection
-            workoutsOrPhasesSection
+        GeometryReader { geometry in
+            if geometry.size.width >= 760 && !dynamicTypeSize.isAccessibilitySize && phases.isEmpty {
+                HStack(alignment: .top, spacing: 16) {
+                    styledList {
+                        planDescriptionSection
+                        phaseInfoSection
+                    }
+                    styledList(selection: $selectedWorkoutIds) {
+                        workoutsOrPhasesSection
+                    }
+                }
+                .padding(.horizontal, 14)
+            } else {
+                styledList(selection: $selectedWorkoutIds) {
+                    planDescriptionSection
+                    phaseInfoSection
+                    workoutsOrPhasesSection
+                }
+            }
         }
+    }
+
+    private func styledList<Content: View>(selection: Binding<Set<UUID>>? = nil, @ViewBuilder content: () -> Content) -> some View {
+        List(selection: selection, content: content)
         .listStyle(.plain)
         .listRowSeparator(.hidden)
         .listSectionSeparator(.hidden)
         .listRowSeparatorTint(.clear)
         .listSectionSeparatorTint(.clear)
         .scrollContentBackground(.hidden)
+        .contentMargins(.bottom, 24, for: .scrollContent)
         .background(Color.clear)
     }
 
@@ -211,8 +235,8 @@ struct WorkoutPlanDetailView: View {
             Section {
                 infoCard {
                     Text(description)
-                        .font(.custom("Avenir Next", size: 14))
-                        .foregroundStyle(Color.summitTextSecondary)
+                        .font(HomeTheme.font(14))
+                        .foregroundStyle(HomeTheme.secondary)
                 }
             }
             .listRowBackground(Color.clear)
@@ -226,13 +250,13 @@ struct WorkoutPlanDetailView: View {
                 infoCard {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Phases")
-                            .font(.custom("Avenir Next", size: 16))
+                            .font(HomeTheme.font(16))
                             .fontWeight(.semibold)
-                            .foregroundStyle(Color.summitText)
+                            .foregroundStyle(HomeTheme.ink)
 
                         Text("Group workouts into phases if you want to rotate blocks.")
-                            .font(.custom("Avenir Next", size: 13))
-                            .foregroundStyle(Color.summitTextSecondary)
+                            .font(HomeTheme.font(13))
+                            .foregroundStyle(HomeTheme.secondary)
 
                         Button {
                             showPhasePrompt(.enable)
@@ -241,7 +265,7 @@ struct WorkoutPlanDetailView: View {
                                 .fontWeight(.semibold)
                         }
                         .buttonStyle(.borderedProminent)
-                        .tint(Color.summitOrange)
+                        .tint(HomeTheme.orange)
                     }
                 }
                 .listRowBackground(Color.clear)
@@ -264,10 +288,10 @@ struct WorkoutPlanDetailView: View {
             if workouts.isEmpty {
                 ContentUnavailableView {
                     Label("No Workouts", systemImage: "figure.strengthtraining.traditional")
-                        .foregroundStyle(Color.summitText)
+                        .foregroundStyle(HomeTheme.ink)
                 } description: {
                     Text("Add your first workout to get started")
-                        .foregroundStyle(Color.summitTextSecondary)
+                        .foregroundStyle(HomeTheme.secondary)
                 } actions: {
                     Button {
                         showCreateWorkout()
@@ -276,7 +300,7 @@ struct WorkoutPlanDetailView: View {
                             .fontWeight(.semibold)
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(Color.summitOrange)
+                    .tint(HomeTheme.orange)
                 }
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
@@ -324,7 +348,7 @@ struct WorkoutPlanDetailView: View {
                         } label: {
                             Label("Set Active", systemImage: "star.fill")
                         }
-                        .tint(Color.summitOrange)
+                        .tint(HomeTheme.orange)
                     }
                 }
                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
@@ -559,13 +583,13 @@ struct WorkoutPlanDetailView: View {
                 doneAction()
             }
             .fontWeight(.semibold)
-            .foregroundStyle(Color.summitTextSecondary)
+            .foregroundStyle(HomeTheme.secondary)
 
             Button(primaryTitle) {
                 primaryAction()
             }
             .fontWeight(.semibold)
-            .foregroundStyle(Color.summitOrange)
+            .foregroundStyle(HomeTheme.orange)
 
             Spacer()
 
@@ -576,68 +600,32 @@ struct WorkoutPlanDetailView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .background(Color.summitCard)
+        .background(HomeTheme.surface)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.summitTextTertiary.opacity(0.25), lineWidth: 1)
+                .stroke(HomeTheme.secondary.opacity(0.25), lineWidth: 1)
         )
         .padding(.horizontal, 16)
     }
 
     private var planBackground: some View {
-        ZStack {
-            LinearGradient(
-                colors: [
-                    Color.summitBackground,
-                    Color(hex: "#111114")
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-
-            Circle()
-                .fill(Color.summitOrange.opacity(0.16))
-                .frame(width: 220, height: 220)
-                .blur(radius: 60)
-                .offset(x: 140, y: -120)
-        }
-        .ignoresSafeArea()
+        HomeCanvas()
     }
 
     private func sectionHeader(title: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title.uppercased())
-                .font(.custom("Avenir Next", size: 13))
-                .fontWeight(.semibold)
-                .foregroundStyle(Color.summitTextSecondary)
-
-            Rectangle()
-                .fill(
-                    LinearGradient(
-                        colors: [Color.summitOrange, Color.summitOrange.opacity(0.3)],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                )
-                .frame(height: 2)
-                .cornerRadius(1)
-        }
-        .padding(.bottom, 4)
+        Text(title)
+            .font(HomeTheme.font(18, weight: "Bold", relativeTo: .headline))
+            .foregroundStyle(HomeTheme.ink)
+            .textCase(nil)
+            .padding(.bottom, 4)
     }
 
     private func infoCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         content()
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(Color.summitCard)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .stroke(Color.summitOrange.opacity(0.12), lineWidth: 1)
-                    )
-            )
+            .homeRaisedSurface()
     }
 
     private var selectedWorkouts: [Workout] {
@@ -761,26 +749,26 @@ struct WorkoutRowView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
                 RoundedRectangle(cornerRadius: 6)
-                    .fill(Color.summitOrange.opacity(0.7))
+                    .fill(HomeTheme.orange.opacity(0.7))
                     .frame(width: 6)
 
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
                         Text("Day \(workout.orderIndex + 1)")
-                            .font(.custom("Avenir Next", size: 11))
+                            .font(HomeTheme.font(11))
                             .fontWeight(.semibold)
-                            .foregroundStyle(Color.summitTextSecondary)
+                            .foregroundStyle(HomeTheme.secondary)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
                             .background(
                                 Capsule()
-                                    .fill(Color.summitCardElevated)
+                                    .fill(HomeTheme.quietSurface)
                             )
 
                         Text(workout.name)
-                            .font(.custom("Avenir Next", size: 17))
+                            .font(HomeTheme.font(17))
                             .fontWeight(.semibold)
-                            .foregroundStyle(Color.summitText)
+                            .foregroundStyle(HomeTheme.ink)
                     }
 
                     HStack(spacing: 6) {
@@ -788,23 +776,16 @@ struct WorkoutRowView: View {
                             .font(.caption2)
 
                         Text("\(exerciseCount) exercise\(exerciseCount == 1 ? "" : "s")")
-                            .font(.custom("Avenir Next", size: 12))
+                            .font(HomeTheme.font(12))
                     }
-                    .foregroundStyle(Color.summitTextSecondary)
+                    .foregroundStyle(HomeTheme.secondary)
                 }
 
                 Spacer()
             }
         }
         .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Color.summitCard)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(Color.summitOrange.opacity(0.12), lineWidth: 1)
-                )
-        )
+        .homeRaisedSurface()
     }
 }
 
@@ -816,33 +797,33 @@ struct PhaseListRowView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
                 RoundedRectangle(cornerRadius: 6)
-                    .fill(phase.isActive ? Color.summitOrange : Color.summitOrange.opacity(0.35))
+                    .fill(phase.isActive ? HomeTheme.orange : HomeTheme.orange.opacity(0.35))
                     .frame(width: 6)
 
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
                         Text(phase.name)
-                            .font(.custom("Avenir Next", size: 17))
+                            .font(HomeTheme.font(17))
                             .fontWeight(.semibold)
-                            .foregroundStyle(Color.summitText)
+                            .foregroundStyle(HomeTheme.ink)
 
                         if phase.isActive {
                             Text("Active")
-                                .font(.custom("Avenir Next", size: 11))
+                                .font(HomeTheme.font(11))
                                 .fontWeight(.semibold)
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
                                 .background(
                                     Capsule()
-                                        .fill(Color.summitOrange)
+                                        .fill(HomeTheme.orange)
                                 )
                         }
                     }
 
                     Text("\(workoutCount) workout\(workoutCount == 1 ? "" : "s")")
-                        .font(.custom("Avenir Next", size: 12))
-                        .foregroundStyle(Color.summitTextSecondary)
+                        .font(HomeTheme.font(12))
+                        .foregroundStyle(HomeTheme.secondary)
                 }
 
                 Spacer()
@@ -850,14 +831,7 @@ struct PhaseListRowView: View {
             }
         }
         .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Color.summitCard)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(Color.summitOrange.opacity(0.12), lineWidth: 1)
-                )
-        )
+        .homeRaisedSurface()
     }
 }
 
@@ -874,105 +848,23 @@ struct PhasePromptView: View {
     }
 
     var body: some View {
-        ZStack {
-            formBackground
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(title)
-                            .font(.custom("Avenir Next", size: 22))
-                            .fontWeight(.semibold)
-                            .foregroundStyle(Color.summitText)
-                    }
-
-                    fieldCard(
-                        title: "Name",
-                        helper: message
-                    ) {
-                        TextField("Phase Name", text: $phaseName)
-                            .textInputAutocapitalization(.words)
-                    }
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 12)
-                .padding(.bottom, 30)
+        WorkoutFormPage(
+            title: title,
+            subtitle: message,
+            actionTitle: confirmLabel,
+            canSubmit: canConfirm,
+            onCancel: { dismiss() },
+            onSubmit: {
+                onConfirm()
+                dismiss()
+            }
+        ) {
+            WorkoutFormCard(title: "Phase name") {
+                TextField("Name your phase", text: $phaseName)
+                    .textInputAutocapitalization(.words)
+                    .workoutFormInput()
             }
         }
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.hidden, for: .navigationBar)
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") {
-                    dismiss()
-                }
-            }
-            ToolbarItem(placement: .confirmationAction) {
-                Button(confirmLabel) {
-                    onConfirm()
-                    dismiss()
-                }
-                .disabled(!canConfirm)
-            }
-        }
-    }
-
-    private func fieldCard<Content: View>(
-        title: String,
-        helper: String,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title)
-                .font(.custom("Avenir Next", size: 13))
-                .fontWeight(.semibold)
-                .foregroundStyle(Color.summitTextSecondary)
-
-            content()
-                .font(.custom("Avenir Next", size: 16))
-                .foregroundStyle(Color.summitText)
-                .accentColor(Color.summitOrange)
-                .textFieldStyle(.plain)
-                .padding(12)
-                .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color.summitCardElevated)
-                )
-
-            Text(helper)
-                .font(.custom("Avenir Next", size: 12))
-                .foregroundStyle(Color.summitTextTertiary)
-        }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Color.summitCard)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(Color.summitOrange.opacity(0.12), lineWidth: 1)
-                )
-        )
-    }
-
-    private var formBackground: some View {
-        ZStack {
-            LinearGradient(
-                colors: [
-                    Color.summitBackground,
-                    Color(hex: "#111114")
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-
-            Circle()
-                .fill(Color.summitOrange.opacity(0.12))
-                .frame(width: 240, height: 240)
-                .blur(radius: 60)
-                .offset(x: 140, y: -140)
-        }
-        .ignoresSafeArea()
     }
 }
 

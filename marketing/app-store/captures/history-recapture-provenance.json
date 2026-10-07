@@ -1,0 +1,17 @@
+[
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "CB6C4176-7084-429D-8599-7D69179D8C58",
+        "deviceName" : "Summit App Store Capture",
+        "exportedFileName" : "CB440719-0974-4355-8190-F3524514621F.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "06-history_0_86DAD5A6-A0F9-4C4F-94A1-DB8EA048E271.png",
+        "timestamp" : 1791059782.504
+      }
+    ],
+    "testIdentifier" : "AppStoreCaptureTests/test06History()",
+    "testIdentifierURL" : "test://com.apple.xcode/summit/summitUITests/AppStoreCaptureTests/test06History"
+  }
+]

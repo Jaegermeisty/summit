@@ -75,7 +75,7 @@ While there's no built-in library, users will eventually be able to:
 
 ### Typography & Spacing
 
-- Prefer `.headline`, `.subheadline`, `.caption` over custom sizes
+- Prefer a consistent type system over ad-hoc sizing. This project currently leans on custom `Avenir Next` sizing across the UI, so new screens should match that existing style unless there is a deliberate redesign.
 - Use system font weights (`.semibold`, `.medium`)
 - Generous padding/spacing for breathing room
 - Clear visual hierarchy (big titles, secondary info smaller)
@@ -262,6 +262,27 @@ The Exercise -> Workout relationship still uses `@Relationship(deleteRule: .casc
 
 ---
 
+## Potential Future Bugs / Watchlist
+
+These are not confirmed production bugs. They are known risks or data-quality concerns worth remembering if related behavior shows up later.
+
+### 1. WorkoutSessionView still uses `@Query`
+
+- `WorkoutSessionView` is a navigation destination and still declares an `@Query` with a predicate.
+- This matches the SwiftData pattern described above that has caused freezes elsewhere in the app.
+- However, this screen has been used successfully in real workouts and is not currently known to be broken.
+- Recommendation: do not refactor this preemptively unless the session screen starts freezing, lagging, or reloading strangely. If it ever needs a stability refactor, migrate it to the same `@State` + `FetchDescriptor` pattern used in `PhaseDetailView`.
+
+### 2. In-progress sessions can influence future suggestions
+
+- Exercise target-weight and bodyweight suggestions currently use the most recent matching `ExerciseLog`.
+- Because session edits are persisted immediately, an unfinished workout can become the latest data source for future suggestions.
+- This does **not** affect crash recovery or resuming an in-progress session; those behaviors are correct and should be preserved.
+- The possible downside is narrower: when creating or re-adding an exercise later, the suggested weight/bodyweight may come from an abandoned session instead of a completed one.
+- Recommendation: low urgency. If this ever feels misleading in real use, the safe fix is to keep saving in-progress sessions exactly as now, but only use completed sessions when computing suggestions.
+
+---
+
 ## Data Model Decisions
 
 ### Why Exercise Names Are Strings (Not References)
@@ -307,17 +328,16 @@ The Exercise -> Workout relationship still uses `@Relationship(deleteRule: .casc
 **Free Tier (Local Only):**
 - Create unlimited workout plans, workouts, exercises
 - Log workouts with full functionality
-- Auto-fill from LAST session only (for convenience)
-- No workout history beyond "last session"
+- Auto-fill from the latest known exercise data
+- Only the latest completed session is visible in History
 - No progress stats or charts
 - No iCloud sync
 
 **Paid Tier ($5 USD one-time purchase):**
-- Full workout history (forever)
+- Full workout history (older sessions unlock behind Pro)
 - Progress stats and charts
 - Exercise-level analytics (e.g., all "Bench Press" sessions across all plans)
-- iCloud sync (works across all user's devices)
-- Sign in with Apple (no custom account system needed)
+- Optional iCloud sync remains a future enhancement, not a shipped feature
 
 ---
 
@@ -343,13 +363,22 @@ The Exercise -> Workout relationship still uses `@Relationship(deleteRule: .casc
 - [x] Analytics — exercise 1RM progress chart
 - [x] Analytics — plan strength score + volume charts
 - [x] Tab bar navigation (Home + Analytics)
+- [x] StoreKit paywall gating full History + Analytics
+- [x] Settings screen (units, Pro status, support/privacy links)
+- [x] Plan archive + restore flow
+- [x] Bodyweight exercise support with adjustable bodyweight factor
+- [x] Multi-select move/copy/delete for workouts and exercises
+- [x] Copy/paste workflows for workouts and exercises
+- [x] Analytics exercise pinning
+- [x] Exercise notes visible during active workout sessions
 
 ### Next Up
 
-1. **Paywall** — One-time purchase gating history + analytics
+1. **App Store release prep** — Final assets, screenshots, metadata, and launch polish
 2. **Plan comparison view** — Side-by-side or overlay charts
-3. **Phase management polish** — Rename phase, multi-select move/copy workouts
-4. **Exercise search/filter in Analytics** — Favorites, search bar
+3. **Exercise search/filter in Analytics** — Favorites, search bar
+4. **Optional iCloud sync** — CloudKit-backed multi-device sync
+5. **Migration strategy** — Safer long-term SwiftData schema evolution
 
 ### Features to NEVER Build
 
@@ -449,11 +478,11 @@ The Exercise -> Workout relationship still uses `@Relationship(deleteRule: .casc
 
 ## Technical Constraints & Future-Proofing
 
-### iCloud Sync (Paid Feature)
+### iCloud Sync (Planned Paid Feature)
 
 - SwiftData has built-in CloudKit sync
 - Toggle on: `ModelConfiguration(cloudKitDatabase: .private)`
-- User signs in with Apple ID (already authenticated on device)
+- User relies on their existing Apple ID / iCloud login on the device
 - Data syncs automatically across user's devices
 - Zero backend code needed, zero hosting costs
 
@@ -491,7 +520,7 @@ Exercise names are normalized via `ExerciseDefinition.normalizedName` (lowercase
 
 ---
 
-## Current Status (Last Updated: 2026-02-09)
+## Current Status (Last Updated: 2026-05-09)
 
 **Completed:**
 - Full workout plan -> workout -> exercise creation flow
@@ -500,14 +529,21 @@ Exercise names are normalized via `ExerciseDefinition.normalizedName` (lowercase
 - Plan phases (blocks) with active phase selection
 - Tab bar navigation (Home + Analytics tabs)
 - Analytics: exercise 1RM charts, plan strength/volume charts
-- History view (last 5 completed sessions)
+- History view with Pro gating (free: latest session, Pro: older sessions + load more)
+- StoreKit paywall for full History + Analytics
+- Settings screen with unit toggle and restore flow
+- Plan archive + restore
+- Bodyweight exercise support with effective-load analytics
+- Copy/paste plus multi-select move/copy/delete for workouts and exercises
+- Exercise notes shown in the active session screen
 - UI redesign: charcoal + orange dark theme
 - Exercise name auto-suggestions via ExerciseDefinition
 
 **Next Up:**
-- Paywall (one-time purchase for history + analytics)
+- App Store release prep
 - Plan comparison view
-- Phase management polish (rename, multi-select move/copy)
+- Exercise search/filter in Analytics
+- Optional iCloud sync
 
 ---
 

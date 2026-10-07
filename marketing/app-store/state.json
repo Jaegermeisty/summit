@@ -1,0 +1,50 @@
+{
+  "fileKey": "yqOhGc1l4Xzx6ASjoUAnxb",
+  "fileURL": "https://www.figma.com/design/yqOhGc1l4Xzx6ASjoUAnxb",
+  "simulator": "CB6C4176-7084-429D-8599-7D69179D8C58",
+  "fixture": "training-history-v1",
+  "phase": "complete",
+  "completed": [
+    "new-figma-file",
+    "isolated-fixture-source",
+    "42-passing-tests",
+    "clean-history-recapture",
+    "native-figma-compositions",
+    "visual-review",
+    "six-opaque-srgb-exports",
+    "release-isolation-check"
+  ],
+  "pending": [],
+  "pages": {
+    "foundations": "0:1",
+    "captures": "2:4",
+    "final": "2:5"
+  },
+  "variables": {
+    "cream": "VariableID:2:7",
+    "surface": "VariableID:2:8",
+    "ink": "VariableID:2:9",
+    "orange": "VariableID:2:10",
+    "peach": "VariableID:2:11",
+    "secondary": "VariableID:2:12",
+    "green": "VariableID:2:13"
+  },
+  "components": {
+    "headline": "4:7",
+    "disclosure": "4:10",
+    "phone": "6:2"
+  },
+  "captures": {
+    "01-home": "5:2",
+    "02-session": "5:3",
+    "03-overview": "5:4",
+    "04-routine": "5:5",
+    "05-exercise": "5:6",
+    "06-history": "5:7",
+    "support-plan": "5:8",
+    "support-history-detail": "5:9",
+    "mascot-flex": "5:10"
+  },
+  "review": "exports/contact-sheet.png",
+  "testResult": "verification/capture-test-summary.json"
+}

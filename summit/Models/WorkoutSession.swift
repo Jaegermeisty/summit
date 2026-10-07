@@ -14,6 +14,14 @@ final class WorkoutSession: Identifiable {
     var date: Date
     var isCompleted: Bool
     var completedAt: Date?
+    // Set when the first positive rep is recorded; legacy sessions use date.
+    var timingStartedAt: Date? = nil
+    var durationOverrideSeconds: Double? = nil
+    // nil is a legacy session; fresh drafts await their first rep.
+    var timingStatus: String? = nil
+
+    var timingStart: Date { timingStartedAt ?? date }
+
     var workoutTemplateId: UUID // Reference to the Workout template used
     var workoutTemplateName: String // Store name for historical reference
     var workoutPlanId: UUID // Reference to the WorkoutPlan

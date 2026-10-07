@@ -1,0 +1,17 @@
+{
+  "fileKey": "yqOhGc1l4Xzx6ASjoUAnxb",
+  "pageId": "2:5",
+  "sectionId": "21:183",
+  "captureLibraryId": "21:176",
+  "dimensions": [2064, 2752],
+  "frames": ["21:184", "21:185", "21:186", "21:187", "21:188", "21:189"],
+  "iphoneSourceFrames": ["18:30", "18:51", "18:73", "18:93", "18:115", "18:133"],
+  "captureNodes": {
+    "01-home": "21:177",
+    "02-session": "21:178",
+    "03-overview": "21:179",
+    "04-routine": "21:180",
+    "06-history": "21:181",
+    "support-plan": "21:182"
+  }
+}

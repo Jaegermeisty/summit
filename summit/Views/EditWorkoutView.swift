@@ -24,125 +24,39 @@ struct EditWorkoutView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                formBackground
-
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
-                        formHeader
-
-                        fieldCard(
-                            title: "Name",
-                            helper: "Update the workout name shown in your plan."
-                        ) {
-                            TextField("Workout Name", text: $workoutName)
-                                .textInputAutocapitalization(.words)
-                        }
-
-                        fieldCard(
-                            title: "Notes",
-                            helper: "Optional notes about focus areas, intensity, or cues."
-                        ) {
-                            TextField("Notes (optional)", text: $workoutNotes, axis: .vertical)
-                                .lineLimit(2...4)
+        WorkoutFormPage(
+            title: "Edit workout",
+            subtitle: "Update this day in your plan.",
+            actionTitle: "Save changes",
+            canSubmit: !workoutName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            onCancel: { dismiss() },
+            onSubmit: saveChanges
+        ) {
+            WorkoutFormCard(title: "Workout name", helper: "This name appears in your plan and live session.") {
+                TextField("Name your workout", text: $workoutName)
+                    .textInputAutocapitalization(.words)
+                    .onChange(of: workoutName) { _, newValue in
+                        if newValue.count > WorkoutNamePolicy.characterLimit {
+                            workoutName = WorkoutNamePolicy.limited(newValue)
                         }
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 12)
-                    .padding(.bottom, 30)
-                }
+                    .workoutFormInput()
+                Text("\(workoutName.count)/\(WorkoutNamePolicy.characterLimit)")
+                    .font(HomeTheme.font(12, relativeTo: .caption))
+                    .foregroundStyle(HomeTheme.secondary)
+                    .monospacedDigit()
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
-            .navigationTitle("Edit Workout")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.hidden, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        dismiss()
-                    }
-                    .foregroundStyle(Color.summitTextSecondary)
-                }
-
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        saveChanges()
-                    }
-                    .disabled(workoutName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(workoutName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Color.summitTextTertiary : Color.summitOrange)
-                }
+            WorkoutFormCard(title: "Notes", helper: "Optional focus, intensity, or cues for this day.") {
+                TextField("Add workout notes", text: $workoutNotes, axis: .vertical)
+                    .lineLimit(2...4)
+                    .workoutFormInput(minHeight: 82)
             }
         }
-    }
-
-    private var formHeader: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Edit workout")
-                .font(.custom("Avenir Next", size: 22))
-                .fontWeight(.semibold)
-                .foregroundStyle(Color.summitText)
-        }
-    }
-
-    private func fieldCard<Content: View>(
-        title: String,
-        helper: String,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title)
-                .font(.custom("Avenir Next", size: 13))
-                .fontWeight(.semibold)
-                .foregroundStyle(Color.summitTextSecondary)
-
-            content()
-                .font(.custom("Avenir Next", size: 16))
-                .foregroundStyle(Color.summitText)
-                .accentColor(Color.summitOrange)
-                .textFieldStyle(.plain)
-                .padding(12)
-                .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color.summitCardElevated)
-                )
-
-            Text(helper)
-                .font(.custom("Avenir Next", size: 12))
-                .foregroundStyle(Color.summitTextTertiary)
-        }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Color.summitCard)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(Color.summitOrange.opacity(0.12), lineWidth: 1)
-                )
-        )
-    }
-
-    private var formBackground: some View {
-        ZStack {
-            LinearGradient(
-                colors: [
-                    Color.summitBackground,
-                    Color(hex: "#111114")
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-
-            Circle()
-                .fill(Color.summitOrange.opacity(0.12))
-                .frame(width: 240, height: 240)
-                .blur(radius: 60)
-                .offset(x: 140, y: -140)
-        }
-        .ignoresSafeArea()
     }
 
     private func saveChanges() {
+        // Preserve an older over-limit name when only its notes are edited.
         let trimmedName = workoutName.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedNotes = workoutNotes.trimmingCharacters(in: .whitespacesAndNewlines)
 

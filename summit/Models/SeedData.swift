@@ -5,12 +5,16 @@
 //  Created on 2026-02-09
 //
 
+#if DEBUG
 import Foundation
 import SwiftData
 
 enum SeedData {
     static func seedIfNeeded(in context: ModelContext) {
-        guard !hasAnyPlan(in: context) else { return }
+        guard !hasAnyPlan(in: context) else {
+            fillMissingDemoDurations(in: context)
+            return
+        }
 
         let primaryPlan = WorkoutPlan(
             name: "3-Day Split",
@@ -47,10 +51,18 @@ enum SeedData {
             let seedWorkout = seedWorkouts[workoutIndex % seedWorkouts.count]
             guard let workout = workoutsByName[seedWorkout.name] else { break }
 
+            let workoutStart = calendar.date(
+                bySettingHour: 18,
+                minute: 10 + (workoutIndex % 3) * 5,
+                second: 0,
+                of: sessionDate
+            ) ?? sessionDate
+            let workoutEnd = workoutStart.addingTimeInterval(TimeInterval(46 + (workoutIndex % 5) * 4) * 60)
+
             let session = WorkoutSession(
-                date: sessionDate,
+                date: workoutStart,
                 isCompleted: true,
-                completedAt: sessionDate,
+                completedAt: workoutEnd,
                 workoutTemplateId: workout.id,
                 workoutTemplateName: workout.name,
                 workoutPlanId: primaryPlan.id,
@@ -119,6 +131,25 @@ enum SeedData {
             try context.save()
         } catch {
             print("SeedData: Failed to save seed data: \(error)")
+        }
+    }
+
+    private static func fillMissingDemoDurations(in context: ModelContext) {
+        do {
+            let sessions = try context.fetch(FetchDescriptor<WorkoutSession>())
+                .sorted { $0.date < $1.date }
+            var changed = false
+            for (index, session) in sessions.enumerated() {
+                guard session.isCompleted,
+                      session.workoutPlanName == "3-Day Split",
+                      session.completedAt == session.date,
+                      session.durationOverrideSeconds == nil else { continue }
+                session.durationOverrideSeconds = TimeInterval(46 + (index % 5) * 4) * 60
+                changed = true
+            }
+            if changed { try context.save() }
+        } catch {
+            print("SeedData: Failed to update demo durations: \(error)")
         }
     }
 
@@ -386,3 +417,4 @@ private struct ExerciseProgress {
     let weight: Double
     let reps: [Int]
 }
+#endif

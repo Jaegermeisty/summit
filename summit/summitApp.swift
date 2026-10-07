@@ -15,11 +15,24 @@ struct summitApp: App {
         UITableViewCell.appearance().backgroundColor = .clear
     }
 
+    private var appContainer: ModelContainer {
+        #if SUMMIT_SCREENSHOTS
+        ScreenshotFixture.container
+        #else
+        ModelContainer.shared
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup {
+            #if SUMMIT_SCREENSHOTS
+            ScreenshotRootView()
+                .defaultAppStorage(ScreenshotFixture.defaults)
+            #else
             MainTabView()
+            #endif
         }
-        .modelContainer(ModelContainer.shared)
+        .modelContainer(appContainer)
         .environmentObject(clipboard)
         .environmentObject(purchaseManager)
     }

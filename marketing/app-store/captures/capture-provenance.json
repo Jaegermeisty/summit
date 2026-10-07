@@ -1,0 +1,137 @@
+[
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "CB6C4176-7084-429D-8599-7D69179D8C58",
+        "deviceName" : "Summit App Store Capture",
+        "exportedFileName" : "5DBC6CAE-5B8B-445D-A4EA-B00711EEA075.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "01-home_0_C4FA93C2-20BD-48AA-9DF3-D3777274E4E7.png",
+        "timestamp" : 1791059477.477
+      }
+    ],
+    "testIdentifier" : "AppStoreCaptureTests/test01Home()",
+    "testIdentifierURL" : "test://com.apple.xcode/summit/summitUITests/AppStoreCaptureTests/test01Home"
+  },
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "CB6C4176-7084-429D-8599-7D69179D8C58",
+        "deviceName" : "Summit App Store Capture",
+        "exportedFileName" : "6AD06753-EDB5-4F0E-8990-EDAADBF047FC.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "02-session_0_C28E085A-F5B1-4F3E-8E8B-7626EBB1FDBC.png",
+        "timestamp" : 1791059482.908
+      }
+    ],
+    "testIdentifier" : "AppStoreCaptureTests/test02Session()",
+    "testIdentifierURL" : "test://com.apple.xcode/summit/summitUITests/AppStoreCaptureTests/test02Session"
+  },
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "CB6C4176-7084-429D-8599-7D69179D8C58",
+        "deviceName" : "Summit App Store Capture",
+        "exportedFileName" : "35C3D3FE-24A8-4C9D-965F-C21551A5E691.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "03-overview_0_1ACB9F90-086A-4683-A70C-1987EE8DD28D.png",
+        "timestamp" : 1791059490.756
+      }
+    ],
+    "testIdentifier" : "AppStoreCaptureTests/test03Overview()",
+    "testIdentifierURL" : "test://com.apple.xcode/summit/summitUITests/AppStoreCaptureTests/test03Overview"
+  },
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "CB6C4176-7084-429D-8599-7D69179D8C58",
+        "deviceName" : "Summit App Store Capture",
+        "exportedFileName" : "E083A77C-E5A4-46C7-A10D-2C35E8C20CC8.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "04-routine_0_164E1A3B-07EB-4B71-A6C4-41F26FEF4837.png",
+        "timestamp" : 1791059497.413
+      }
+    ],
+    "testIdentifier" : "AppStoreCaptureTests/test04Routine()",
+    "testIdentifierURL" : "test://com.apple.xcode/summit/summitUITests/AppStoreCaptureTests/test04Routine"
+  },
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "CB6C4176-7084-429D-8599-7D69179D8C58",
+        "deviceName" : "Summit App Store Capture",
+        "exportedFileName" : "6E795BDD-243F-40C9-A5C5-F0F2F16F4D34.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "05-exercise_0_FCA340EC-44B7-49DE-814E-589B4C3A376A.png",
+        "timestamp" : 1791059509.452
+      }
+    ],
+    "testIdentifier" : "AppStoreCaptureTests/test05Exercise()",
+    "testIdentifierURL" : "test://com.apple.xcode/summit/summitUITests/AppStoreCaptureTests/test05Exercise"
+  },
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "CB6C4176-7084-429D-8599-7D69179D8C58",
+        "deviceName" : "Summit App Store Capture",
+        "exportedFileName" : "4BED19FF-B71C-4191-8E62-5C17B10B17D2.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "06-history_0_6B75C34C-0E85-42B3-9CF3-172FF23C11A2.png",
+        "timestamp" : 1791059519.57
+      }
+    ],
+    "testIdentifier" : "AppStoreCaptureTests/test06History()",
+    "testIdentifierURL" : "test://com.apple.xcode/summit/summitUITests/AppStoreCaptureTests/test06History"
+  },
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "CB6C4176-7084-429D-8599-7D69179D8C58",
+        "deviceName" : "Summit App Store Capture",
+        "exportedFileName" : "37384D17-1F56-470D-A255-E0AE20EED45E.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "support-plan_0_4D16A050-D7F6-44AA-9470-4480F6C834F7.png",
+        "timestamp" : 1791059526.142
+      }
+    ],
+    "testIdentifier" : "AppStoreCaptureTests/test07Plan()",
+    "testIdentifierURL" : "test://com.apple.xcode/summit/summitUITests/AppStoreCaptureTests/test07Plan"
+  },
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "CB6C4176-7084-429D-8599-7D69179D8C58",
+        "deviceName" : "Summit App Store Capture",
+        "exportedFileName" : "8F7B77F0-4208-41A1-8996-36BA83505D47.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "support-history-detail_0_E94EC568-F59C-41C4-8C3E-4F4869306F5B.png",
+        "timestamp" : 1791059531.253
+      }
+    ],
+    "testIdentifier" : "AppStoreCaptureTests/test08HistoryDetail()",
+    "testIdentifierURL" : "test://com.apple.xcode/summit/summitUITests/AppStoreCaptureTests/test08HistoryDetail"
+  },
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "CB6C4176-7084-429D-8599-7D69179D8C58",
+        "deviceName" : "Summit App Store Capture",
+        "exportedFileName" : "2B0883CB-D087-4135-B307-585317D5833A.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "qa-free-analytics_0_95672AE1-31D8-45DB-9313-CB794F57D14C.png",
+        "timestamp" : 1791059536.256
+      }
+    ],
+    "testIdentifier" : "AppStoreCaptureTests/test09FreeAnalytics()",
+    "testIdentifierURL" : "test://com.apple.xcode/summit/summitUITests/AppStoreCaptureTests/test09FreeAnalytics"
+  }
+]

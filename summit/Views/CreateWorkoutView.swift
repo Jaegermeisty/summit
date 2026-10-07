@@ -40,111 +40,82 @@ struct CreateWorkoutView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                formBackground
-
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
-                        formHeader
-
-                        fieldCard(
-                            title: "Name",
-                            helper: "e.g., Push Day, Pull Day, Leg Day, Upper Body, Day 1"
-                        ) {
-                            TextField("Workout Name", text: $workoutName)
-                                .textInputAutocapitalization(.words)
-                        }
-
-                        fieldCard(
-                            title: "Notes",
-                            helper: "Add notes about focus areas, intensity, or special instructions"
-                        ) {
-                            TextField("Notes (optional)", text: $workoutNotes, axis: .vertical)
-                                .lineLimit(2...4)
-                        }
-
-                        if !phases.isEmpty {
-                            fieldCard(
-                                title: "Phase",
-                                helper: "Workouts must belong to a phase when phases are enabled. You can move them later."
-                            ) {
-                                if isPhaseLocked, let phaseName = selectedPhase?.name {
-                                    HStack {
-                                        Text(phaseName)
-                                            .foregroundStyle(Color.summitText)
-                                        Spacer()
-                                        Image(systemName: "lock.fill")
-                                            .foregroundStyle(Color.summitTextTertiary)
-                                    }
-                                } else {
-                                    Menu {
-                                        ForEach(phases) { phase in
-                                            Button(phase.name) {
-                                                selectedPhaseId = phase.id
-                                            }
-                                        }
-                                    } label: {
-                                        HStack(spacing: 6) {
-                                            Text(selectedPhase?.name ?? "Select Phase")
-                                            Spacer()
-                                            Image(systemName: "chevron.up.chevron.down")
-                                                .font(.caption)
-                                        }
-                                        .foregroundStyle(Color.summitText)
-                                        .padding(.vertical, 8)
-                                        .padding(.horizontal, 12)
-                                        .background(
-                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                                .fill(Color.summitCardElevated)
-                                        )
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-
-                        fieldCard(
-                            title: "Position in Plan",
-                            helper: positionFooterText
-                        ) {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text("Day \(workoutCount + 1)")
-                                        .foregroundStyle(Color.summitText)
-                                    if let phaseName = selectedPhase?.name {
-                                        Text(phaseName)
-                                            .font(.caption)
-                                            .foregroundStyle(Color.summitTextSecondary)
-                                    }
-                                }
-                                Spacer()
-                            }
+        WorkoutFormPage(
+            title: "New workout",
+            subtitle: "Add a training day to \(workoutPlan.name).",
+            actionTitle: "Create workout",
+            canSubmit: !workoutName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            onCancel: { dismiss() },
+            onSubmit: createWorkout
+        ) {
+            WorkoutFormCard(title: "Workout name", helper: "For example, Push Day or Lower Body.") {
+                TextField("Name your workout", text: $workoutName)
+                    .textInputAutocapitalization(.words)
+                    .onChange(of: workoutName) { _, newValue in
+                        if newValue.count > WorkoutNamePolicy.characterLimit {
+                            workoutName = WorkoutNamePolicy.limited(newValue)
                         }
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 12)
-                    .padding(.bottom, 30)
+                    .workoutFormInput()
+                Text("\(workoutName.count)/\(WorkoutNamePolicy.characterLimit)")
+                    .font(HomeTheme.font(12, relativeTo: .caption))
+                    .foregroundStyle(HomeTheme.secondary)
+                    .monospacedDigit()
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+
+            WorkoutFormCard(title: "Notes", helper: "Optional focus, intensity, or reminders for this day.") {
+                TextField("Add workout notes", text: $workoutNotes, axis: .vertical)
+                    .lineLimit(2...4)
+                    .workoutFormInput(minHeight: 82)
+            }
+
+            if !phases.isEmpty {
+                WorkoutFormCard(title: "Phase", helper: "Each workout belongs to a phase while phases are enabled.") {
+                    if isPhaseLocked, let phaseName = selectedPhase?.name {
+                        HStack {
+                            Text(phaseName)
+                            Spacer()
+                            Image(systemName: "lock.fill")
+                                .foregroundStyle(HomeTheme.secondary)
+                        }
+                        .workoutFormInput()
+                    } else {
+                        Menu {
+                            ForEach(phases) { phase in
+                                Button(phase.name) { selectedPhaseId = phase.id }
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                Text(selectedPhase?.name ?? "Select phase")
+                                Spacer()
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.system(size: 13, weight: .semibold))
+                            }
+                            .workoutFormInput()
+                        }
+                    }
                 }
             }
-            .navigationTitle("New Workout")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.hidden, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        dismiss()
-                    }
-                    .foregroundStyle(Color.summitTextSecondary)
-                }
 
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Create") {
-                        createWorkout()
+            WorkoutFormCard(title: "Position in plan", helper: positionFooterText) {
+                HStack(spacing: 12) {
+                    Image(systemName: "calendar")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(HomeTheme.link)
+                        .frame(width: 40, height: 40)
+                        .background(HomeTheme.peach, in: RoundedRectangle(cornerRadius: 12))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Day \(workoutCount + 1)")
+                            .font(HomeTheme.font(16, weight: "DemiBold"))
+                            .foregroundStyle(HomeTheme.ink)
+                        if let phaseName = selectedPhase?.name {
+                            Text(phaseName)
+                                .font(HomeTheme.font(13, relativeTo: .caption))
+                                .foregroundStyle(HomeTheme.secondary)
+                        }
                     }
-                    .disabled(workoutName.trimmingCharacters(in: .whitespaces).isEmpty)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(workoutName.trimmingCharacters(in: .whitespaces).isEmpty ? Color.summitTextTertiary : Color.summitOrange)
+                    Spacer()
                 }
             }
         }
@@ -159,74 +130,8 @@ struct CreateWorkoutView: View {
         }
     }
 
-    private var formHeader: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Create workout")
-                .font(.custom("Avenir Next", size: 22))
-                .fontWeight(.semibold)
-                .foregroundStyle(Color.summitText)
-        }
-    }
-
-    private func fieldCard<Content: View>(
-        title: String,
-        helper: String,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title)
-                .font(.custom("Avenir Next", size: 13))
-                .fontWeight(.semibold)
-                .foregroundStyle(Color.summitTextSecondary)
-
-            content()
-                .font(.custom("Avenir Next", size: 16))
-                .foregroundStyle(Color.summitText)
-                .accentColor(Color.summitOrange)
-                .textFieldStyle(.plain)
-                .padding(12)
-                .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color.summitCardElevated)
-                )
-
-            Text(helper)
-                .font(.custom("Avenir Next", size: 12))
-                .foregroundStyle(Color.summitTextTertiary)
-        }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Color.summitCard)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(Color.summitOrange.opacity(0.12), lineWidth: 1)
-                )
-        )
-    }
-
-    private var formBackground: some View {
-        ZStack {
-            LinearGradient(
-                colors: [
-                    Color.summitBackground,
-                    Color(hex: "#111114")
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-
-            Circle()
-                .fill(Color.summitOrange.opacity(0.12))
-                .frame(width: 240, height: 240)
-                .blur(radius: 60)
-                .offset(x: 140, y: -140)
-        }
-        .ignoresSafeArea()
-    }
-
     private func createWorkout() {
-        let trimmedName = workoutName.trimmingCharacters(in: .whitespaces)
+        let trimmedName = WorkoutNamePolicy.limited(workoutName).trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedNotes = workoutNotes.trimmingCharacters(in: .whitespaces)
         let phase = selectedPhase
 

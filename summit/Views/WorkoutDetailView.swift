@@ -39,8 +39,8 @@ struct WorkoutDetailView: View {
                     Section {
                         infoCard {
                             Text(notes)
-                                .font(.custom("Avenir Next", size: 15))
-                                .foregroundStyle(Color.summitTextSecondary)
+                                .font(HomeTheme.font(15))
+                                .foregroundStyle(HomeTheme.secondary)
                         }
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
@@ -57,19 +57,19 @@ struct WorkoutDetailView: View {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Start Workout")
-                                    .font(.custom("Avenir Next", size: 17))
+                                    .font(HomeTheme.font(17))
                                     .fontWeight(.semibold)
-                                    .foregroundStyle(Color.summitBackground)
+                                    .foregroundStyle(HomeTheme.canvas)
                                 Text("Begin your session and log sets")
-                                    .font(.custom("Avenir Next", size: 12))
-                                    .foregroundStyle(Color.summitBackground.opacity(0.75))
+                                    .font(HomeTheme.font(12))
+                                    .foregroundStyle(HomeTheme.canvas.opacity(0.75))
                             }
 
                             Spacer()
 
                             Image(systemName: "play.fill")
                                 .font(.title3)
-                                .foregroundStyle(Color.summitBackground)
+                                .foregroundStyle(HomeTheme.canvas)
                         }
                         .padding(.vertical, 14)
                         .padding(.horizontal, 16)
@@ -78,8 +78,8 @@ struct WorkoutDetailView: View {
                                 .fill(
                                     LinearGradient(
                                         colors: [
-                                            Color.summitOrange,
-                                            Color.summitOrange.opacity(0.7)
+                                            HomeTheme.orange,
+                                            HomeTheme.orange.opacity(0.7)
                                         ],
                                         startPoint: .leading,
                                         endPoint: .trailing
@@ -100,10 +100,10 @@ struct WorkoutDetailView: View {
                         infoCard {
                             ContentUnavailableView {
                                 Label("No Exercises", systemImage: "dumbbell")
-                                    .foregroundStyle(Color.summitText)
+                                    .foregroundStyle(HomeTheme.ink)
                             } description: {
                                 Text("Add exercises to this workout to get started")
-                                    .foregroundStyle(Color.summitTextSecondary)
+                                    .foregroundStyle(HomeTheme.secondary)
                             } actions: {
                                 Button {
                                     showingCreateExercise = true
@@ -112,7 +112,7 @@ struct WorkoutDetailView: View {
                                         .fontWeight(.semibold)
                                 }
                                 .buttonStyle(.borderedProminent)
-                                .tint(Color.summitOrange)
+                                .tint(HomeTheme.orange)
                             }
                         }
                         .listRowBackground(Color.clear)
@@ -149,10 +149,14 @@ struct WorkoutDetailView: View {
             .listRowSeparatorTint(.clear)
             .listSectionSeparatorTint(.clear)
             .scrollContentBackground(.hidden)
+            .contentMargins(.bottom, 24, for: .scrollContent)
         }
         .navigationTitle(workout.name)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbarBackground(HomeTheme.canvas, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbarColorScheme(.light, for: .navigationBar)
+        .environment(\.colorScheme, .light)
         .environment(\.editMode, $editMode)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -160,7 +164,7 @@ struct WorkoutDetailView: View {
                     showingCreateExercise = true
                 } label: {
                     Image(systemName: "plus")
-                        .foregroundStyle(Color.summitOrange)
+                        .foregroundStyle(HomeTheme.orange)
                 }
             }
 
@@ -195,7 +199,7 @@ struct WorkoutDetailView: View {
                     }
                 } label: {
                     Image(systemName: "ellipsis.circle")
-                        .foregroundStyle(Color.summitOrange)
+                        .foregroundStyle(HomeTheme.orange)
                 }
             }
 
@@ -307,19 +311,19 @@ struct WorkoutDetailView: View {
                 doneAction()
             }
             .fontWeight(.semibold)
-            .foregroundStyle(Color.summitTextSecondary)
+            .foregroundStyle(HomeTheme.secondary)
 
             Button("Move") {
                 moveAction()
             }
             .fontWeight(.semibold)
-            .foregroundStyle(Color.summitOrange)
+            .foregroundStyle(HomeTheme.orange)
 
             Button("Copy") {
                 copyAction()
             }
             .fontWeight(.semibold)
-            .foregroundStyle(Color.summitOrange)
+            .foregroundStyle(HomeTheme.orange)
 
             Spacer()
 
@@ -330,68 +334,32 @@ struct WorkoutDetailView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .background(Color.summitCard)
+        .background(HomeTheme.surface)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.summitTextTertiary.opacity(0.25), lineWidth: 1)
+                .stroke(HomeTheme.secondary.opacity(0.25), lineWidth: 1)
         )
         .padding(.horizontal, 16)
     }
 
     private var workoutBackground: some View {
-        ZStack {
-            LinearGradient(
-                colors: [
-                    Color.summitBackground,
-                    Color(hex: "#111114")
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-
-            Circle()
-                .fill(Color.summitOrange.opacity(0.14))
-                .frame(width: 220, height: 220)
-                .blur(radius: 60)
-                .offset(x: 150, y: -140)
-        }
-        .ignoresSafeArea()
+        HomeCanvas()
     }
 
     private func sectionHeader(title: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title.uppercased())
-                .font(.custom("Avenir Next", size: 13))
-                .fontWeight(.semibold)
-                .foregroundStyle(Color.summitTextSecondary)
-
-            Rectangle()
-                .fill(
-                    LinearGradient(
-                        colors: [Color.summitOrange, Color.summitOrange.opacity(0.3)],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                )
-                .frame(height: 2)
-                .cornerRadius(1)
-        }
-        .padding(.bottom, 4)
+        Text(title)
+            .font(HomeTheme.font(18, weight: "Bold", relativeTo: .headline))
+            .foregroundStyle(HomeTheme.ink)
+            .textCase(nil)
+            .padding(.bottom, 4)
     }
 
     private func infoCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         content()
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(Color.summitCard)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .stroke(Color.summitOrange.opacity(0.12), lineWidth: 1)
-                    )
-            )
+            .homeRaisedSurface()
     }
 
     private func moveExercises(from offsets: IndexSet, to destination: Int) {
@@ -551,25 +519,24 @@ struct ExerciseRowView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(exercise.name)
-                .font(.custom("Avenir Next", size: 17))
+                .font(HomeTheme.font(17))
                 .fontWeight(.semibold)
-                .foregroundStyle(Color.summitText)
+                .foregroundStyle(HomeTheme.ink)
 
-            HStack(spacing: 14) {
-                infoChip(text: "\(weightUnit.format(exercise.targetWeight))\(weightUnit.symbol)", systemImage: "scalemass")
-                infoChip(text: "\(exercise.targetRepsMin)-\(exercise.targetRepsMax) reps", systemImage: "repeat")
-                infoChip(text: "\(exercise.numberOfSets) sets", systemImage: "square.stack.3d.up")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { metricChips }
+                VStack(alignment: .leading, spacing: 8) { metricChips }
             }
 
             if let notes = exercise.notes, !notes.isEmpty {
                 HStack(alignment: .top, spacing: 6) {
                     Image(systemName: "note.text")
                         .font(.caption)
-                        .foregroundStyle(Color.summitOrange)
+                        .foregroundStyle(HomeTheme.orange)
 
                     Text(notes)
-                        .font(.custom("Avenir Next", size: 12))
-                        .foregroundStyle(Color.summitTextSecondary)
+                        .font(HomeTheme.font(12))
+                        .foregroundStyle(HomeTheme.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.top, 2)
@@ -577,14 +544,13 @@ struct ExerciseRowView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Color.summitCard)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(Color.summitOrange.opacity(0.12), lineWidth: 1)
-                )
-        )
+        .homeRaisedSurface()
+    }
+
+    @ViewBuilder private var metricChips: some View {
+        infoChip(text: "\(weightUnit.format(exercise.targetWeight))\(weightUnit.symbol)", systemImage: "scalemass")
+        infoChip(text: "\(exercise.targetRepsMin)-\(exercise.targetRepsMax) reps", systemImage: "repeat")
+        infoChip(text: "\(exercise.numberOfSets) sets", systemImage: "square.stack.3d.up")
     }
 
     private func infoChip(text: String, systemImage: String) -> some View {
@@ -592,14 +558,15 @@ struct ExerciseRowView: View {
             Image(systemName: systemImage)
                 .font(.caption)
             Text(text)
-                .font(.custom("Avenir Next", size: 12))
+                .font(HomeTheme.font(12))
+                .fixedSize(horizontal: true, vertical: false)
         }
-        .foregroundStyle(Color.summitTextSecondary)
+        .foregroundStyle(HomeTheme.secondary)
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.summitCardElevated)
+                .fill(HomeTheme.quietSurface)
         )
     }
 }

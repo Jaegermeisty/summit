@@ -1,16 +1,19 @@
-//
-//  ContentView.swift
-//  summit
-//
-//  Created on 2025-10-14
-//
-
 import SwiftUI
 import SwiftData
 
 struct ContentView: View {
+    var plansOnly = false
+    var openAnalytics: () -> Void = {}
+    var openWorkouts: () -> Void = {}
+    var openHistory: () -> Void = {}
+    @AppStorage("homeDisplayName") private var displayName = ""
+    @State private var showingHomePreferences = false
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Query(sort: \WorkoutPlan.createdAt, order: .reverse) private var workoutPlans: [WorkoutPlan]
+    @Query(sort: \Workout.orderIndex) private var workouts: [Workout]
+    @Query(sort: \PlanPhase.orderIndex) private var phases: [PlanPhase]
+    @Query(sort: \WorkoutSession.date, order: .reverse) private var sessions: [WorkoutSession]
 
     @State private var showingCreatePlan = false
     @State private var showingHistory = false
@@ -18,7 +21,6 @@ struct ContentView: View {
     @State private var planToDelete: WorkoutPlan?
     @State private var showingDeleteConfirmation = false
     @State private var sessionToStart: WorkoutSession?
-    @State private var animateIn = false
 
     private var activePlan: WorkoutPlan? {
         workoutPlans.first(where: { $0.isActive && !$0.isArchived })
@@ -34,69 +36,48 @@ struct ContentView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                homeBackground
-
-                Group {
-                    if workoutPlans.isEmpty {
-                        emptyStateView
-                    } else {
-                        mainContentView
-                    }
-                }
+            Group {
+                if plansOnly { planLibrary } else { homeDashboard }
             }
+            .background(HomeCanvas())
+            .foregroundStyle(HomeTheme.ink)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbarBackground(HomeTheme.canvas, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(.light, for: .navigationBar)
             .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button {
-                        showingHistory = true
-                    } label: {
-                        Image(systemName: "clock")
-                            .foregroundStyle(Color.summitOrange)
-                    }
-                    .accessibilityLabel("History")
-                }
-
-                ToolbarItem(placement: .principal) {
-                    Text("Summit")
-                        .font(.custom("AvenirNext-HeavyItalic", size: 20))
-                        .foregroundStyle(Color.summitOrange)
+                ToolbarItem(placement: .topBarLeading) {
+                    Text(plansOnly ? "Workouts" : "Summit")
+                        .font(plansOnly ? HomeTheme.font(24, weight: "Bold", relativeTo: .title) : .custom("AvenirNext-HeavyItalic", size: 29, relativeTo: .title))
+                        .foregroundStyle(plansOnly ? HomeTheme.ink : HomeTheme.orange)
+                        .accessibilityAddTraits(.isHeader)
                         .fixedSize()
                 }
-
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        showingCreatePlan = true
-                    } label: {
-                        Image(systemName: "plus")
-                            .foregroundStyle(Color.summitOrange)
+                .sharedBackgroundVisibility(.hidden)
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button(action: openAnalytics) {
+                        Image(systemName: "chart.bar.xaxis")
+                            .font(.system(size: 20, weight: .medium))
+                            .foregroundStyle(HomeTheme.ink)
+                            .frame(width: 42, height: 42)
+                            .background(HomeTheme.peach.opacity(0.5), in: Circle())
                     }
-                }
-
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button {
-                        showingSettings = true
-                    } label: {
+                    .accessibilityLabel("Analytics")
+                    Button { showingSettings = true } label: {
                         Image(systemName: "gearshape")
-                            .foregroundStyle(Color.summitOrange)
+                            .font(.system(size: 20, weight: .medium))
+                            .foregroundStyle(HomeTheme.ink)
+                            .frame(width: 42, height: 42)
+                            .background(HomeTheme.peach.opacity(0.5), in: Circle())
                     }
                     .accessibilityLabel("Settings")
                 }
+                .sharedBackgroundVisibility(.hidden)
             }
-            .sheet(isPresented: $showingCreatePlan) {
-                CreateWorkoutPlanView()
-            }
-            .sheet(isPresented: $showingHistory) {
-                NavigationStack {
-                    HistoryView()
-                }
-            }
-            .sheet(isPresented: $showingSettings) {
-                NavigationStack {
-                    SettingsView()
-                }
-            }
+            .sheet(isPresented: $showingHomePreferences) { NavigationStack { HomePreferencesView() } }
+            .sheet(isPresented: $showingCreatePlan) { CreateWorkoutPlanView() }
+            .sheet(isPresented: $showingHistory) { NavigationStack { HistoryView() } }
+            .sheet(isPresented: $showingSettings) { NavigationStack { SettingsView() } }
             .navigationDestination(item: $sessionToStart) { session in
                 if let workout = DataHelpers.workout(with: session.workoutTemplateId, in: modelContext) {
                     WorkoutSessionView(session: session, workout: workout)
@@ -106,221 +87,242 @@ struct ContentView: View {
             }
             .alert("Delete Workout Plan", isPresented: $showingDeleteConfirmation, presenting: planToDelete) { plan in
                 Button("Cancel", role: .cancel) { }
-                Button("Delete", role: .destructive) {
-                    deletePlan(plan)
-                }
+                Button("Delete", role: .destructive) { deletePlan(plan) }
             } message: { plan in
                 Text("Are you sure you want to delete '\(plan.name)'? All workouts and exercises in this plan will be permanently deleted. Exercise history will be kept. This cannot be undone.")
             }
-            .onAppear {
-                withAnimation(.easeOut(duration: 0.6)) {
-                    animateIn = true
+        }
+    }
+
+    private var homeDashboard: some View {
+        GeometryReader { geometry in
+            let wide = geometry.size.width >= 760 && !dynamicTypeSize.isAccessibilitySize
+            ScrollView {
+                if wide {
+                    HStack(alignment: .top, spacing: 24) {
+                        VStack(alignment: .leading, spacing: 18) {
+                            introduction(wide: true)
+                            if let active = activePlan {
+                                let planWorkouts = workouts.filter { $0.planId == active.id }
+                                let planPhases = phases.filter { $0.planId == active.id }
+                                let planSessions = sessions.filter { $0.workoutPlanId == active.id }
+                                HomeIPadPlanColumn(
+                                    plan: active,
+                                    workouts: planWorkouts,
+                                    phases: planPhases,
+                                    sessions: planSessions,
+                                    startSession: { workout in
+                                        sessionToStart = DataHelpers.startSession(for: workout, in: modelContext)
+                                    }
+                                )
+                            } else {
+                                dashboardPlan
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+
+                        VStack(alignment: .leading, spacing: 18) {
+                            HomeWeekActivity(sessions: sessions, editGoal: { showingHomePreferences = true })
+                                .padding(20)
+                                .homeRaisedSurface()
+                            HomeRecentProgress(sessions: sessions, openAnalytics: openAnalytics, showsTrend: true)
+                            HomeIPadRecentWorkouts(sessions: sessions, openHistory: openHistory)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                    }
+                    .padding(.horizontal, 28)
+                    .padding(.top, 22)
+                    .padding(.bottom, 40)
+                    .frame(maxWidth: 1260)
+                    .frame(maxWidth: .infinity)
+                } else {
+                    VStack(alignment: .leading, spacing: 10) {
+                        introduction(wide: false)
+                        dashboardPlan
+                        HomeWeekActivity(sessions: sessions, editGoal: { showingHomePreferences = true })
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                        HomeRecentProgress(sessions: sessions, openAnalytics: openAnalytics)
+                    }
+                    .frame(maxWidth: 620)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 32)
+                    .frame(maxWidth: .infinity)
                 }
+            }
+            .scrollIndicators(.hidden)
+        }
+    }
+
+    @ViewBuilder
+    private var dashboardPlan: some View {
+        if let active = activePlan {
+            ActivePlanCardView(
+                plan: active,
+                workouts: workouts.filter { $0.planId == active.id },
+                phases: phases.filter { $0.planId == active.id },
+                sessions: sessions.filter { $0.workoutPlanId == active.id },
+                changePlan: openWorkouts,
+                startSession: { workout in
+                    sessionToStart = DataHelpers.startSession(for: workout, in: modelContext)
+                }
+            )
+            .contextMenu {
+                Button("Archive", systemImage: "archivebox") { archivePlan(active) }
+                Button("Delete Plan", systemImage: "trash", role: .destructive) { confirmDelete(active) }
+            }
+        } else if workoutPlans.isEmpty {
+            emptyStateView
+        } else {
+            Button(action: openWorkouts) {
+                Label("Choose your active plan", systemImage: "dumbbell")
+                    .frame(maxWidth: .infinity, minHeight: 58)
+            }
+            .buttonStyle(.plain)
+            .homeRaisedSurface()
+        }
+    }
+
+    private var planLibrary: some View {
+        List {
+            if let active = activePlan {
+                Section { planRow(active, archived: false) } header: { sectionHeader("Active plan") }
+            }
+            Section {
+                ForEach(otherPlans) { plan in planRow(plan, archived: false) }
+                    .onDelete(perform: deleteOtherPlans)
+                Button { showingCreatePlan = true } label: {
+                    Label("Create plan", systemImage: "plus")
+                        .font(HomeTheme.font(15, weight: "DemiBold"))
+                        .foregroundStyle(HomeTheme.link)
+                        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                        .padding(.horizontal, 16)
+                }
+                .buttonStyle(.plain)
+                .homeRaisedSurface()
+                .homeListRow()
+            } header: { sectionHeader("Your plans") }
+            if !archivedPlans.isEmpty {
+                Section {
+                    ForEach(archivedPlans) { plan in planRow(plan, archived: true) }
+                        .onDelete(perform: deleteArchivedPlans)
+                } header: { sectionHeader("Archived plans") }
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .contentMargins(.bottom, 24, for: .scrollContent)
+    }
+
+    private func introduction(wide: Bool) -> some View {
+        let hour = SummitClock.calendar.component(.hour, from: SummitClock.now)
+        let greeting = hour < 12 ? "Good morning," : hour < 18 ? "Good afternoon," : "Good evening,"
+        let name = HomeDisplayNamePolicy.normalized(displayName)
+        return VStack(alignment: .leading, spacing: 5) {
+            Text(greeting)
+                .font(HomeTheme.font(18, relativeTo: .title3))
+                .foregroundStyle(HomeTheme.secondary)
+            Button { showingHomePreferences = true } label: {
+                Text(name.isEmpty ? "Welcome" : name)
+                    .font(HomeTheme.font(30, weight: "Bold", relativeTo: .largeTitle))
+                    .foregroundStyle(HomeTheme.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Edit your name and weekly goal")
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, minHeight: dynamicTypeSize.isAccessibilitySize ? nil : (wide ? 205 : 134), alignment: .topLeading)
+        .background(alignment: .bottomTrailing) {
+            if !dynamicTypeSize.isAccessibilitySize {
+                GeometryReader { geometry in
+                    // Give the PNG its full aspect-ratio height before positioning it.
+                    // A height-constrained image shrinks inside its frame and exposes its edges.
+                    let artworkWidth = geometry.size.width * 0.72
+                    AlpineLandscape()
+                        .frame(width: artworkWidth, height: artworkWidth * 0.75)
+                        .fixedSize()
+                        .position(x: geometry.size.width * 0.66,
+                                  y: geometry.size.height * 0.5)
+                }
+                .accessibilityHidden(true)
+                .allowsHitTesting(false)
             }
         }
     }
 
     private var emptyStateView: some View {
-        ContentUnavailableView {
-            Label("No Workout Plans", systemImage: "figure.strengthtraining.traditional")
-                .foregroundStyle(Color.summitText)
-                .font(.custom("Avenir Next", size: 16))
-        } description: {
-            Text("Create your first workout plan to start tracking your progress")
-                .foregroundStyle(Color.summitTextSecondary)
-                .font(.custom("Avenir Next", size: 14))
-        } actions: {
-            Button {
-                showingCreatePlan = true
-            } label: {
-                Text("Create Plan")
-                    .fontWeight(.semibold)
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Make room for your routine.")
+                .font(HomeTheme.font(26, weight: "Bold", relativeTo: .title))
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Create a plan, add your exercises, and make your first session yours.")
+                .font(HomeTheme.font(17))
+                .foregroundStyle(HomeTheme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button { showingCreatePlan = true } label: {
+                Label("Create your first plan", systemImage: "plus")
             }
-            .buttonStyle(.borderedProminent)
-            .tint(Color.summitOrange)
-            .controlSize(.large)
+            .buttonStyle(HomePrimaryButtonStyle())
         }
+        .padding(20)
+        .background(HomeTheme.surface, in: RoundedRectangle(cornerRadius: 24))
     }
 
-    private var mainContentView: some View {
-        List {
-            Section {
-                if let active = activePlan {
-                    ActivePlanCardView(
-                        plan: active,
-                        startSession: { workout in
-                            sessionToStart = DataHelpers.startSession(for: workout, in: modelContext)
-                        }
-                    )
-                    .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                    .opacity(animateIn ? 1 : 0)
-                    .offset(y: animateIn ? 0 : 14)
-                    .contextMenu {
-                        Button {
-                            archivePlan(active)
-                        } label: {
-                            Label("Archive", systemImage: "archivebox")
-                        }
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title)
+            .font(HomeTheme.font(19, weight: "DemiBold", relativeTo: .headline))
+            .foregroundStyle(HomeTheme.ink)
+            .textCase(nil)
+            .padding(.top, 0)
+            .accessibilityAddTraits(.isHeader)
+    }
 
-                        Button(role: .destructive) {
-                            planToDelete = active
-                            showingDeleteConfirmation = true
-                        } label: {
-                            Label("Delete Plan", systemImage: "trash")
-                        }
-                    }
+    private func planRow(_ plan: WorkoutPlan, archived: Bool) -> some View {
+        HStack(spacing: 12) {
+            NavigationLink(destination: WorkoutPlanDetailView(plan: plan)) {
+                PlanRowView(plan: plan, workoutCount: workouts.filter { $0.planId == plan.id }.count)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Menu {
+                if archived {
+                    Button("Restore", systemImage: "arrow.uturn.left") { restorePlan(plan) }
+                    Button("Restore & Set Active", systemImage: "star") { restoreAndActivatePlan(plan) }
                 } else {
-                    ContentUnavailableView {
-                        Label("No Active Plan", systemImage: "flag.circle")
-                            .foregroundStyle(Color.summitText)
-                            .font(.custom("Avenir Next", size: 16))
-                    } description: {
-                        Text("Set a plan as active to show the next workout here")
-                            .foregroundStyle(Color.summitTextSecondary)
-                            .font(.custom("Avenir Next", size: 14))
-                    }
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
+                    Button("Set as Active", systemImage: "star") { setActivePlan(plan) }
+                    Button("Archive", systemImage: "archivebox") { archivePlan(plan) }
                 }
-            } header: {
-                sectionHeader(title: "Active Plan")
-                    .listRowSeparator(.hidden)
+                Button("Delete Plan", systemImage: "trash", role: .destructive) { confirmDelete(plan) }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .foregroundStyle(HomeTheme.secondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
-
-            if !otherPlans.isEmpty {
-                Section {
-                    ForEach(otherPlans) { plan in
-                        NavigationLink(destination: WorkoutPlanDetailView(plan: plan)) {
-                            PlanRowView(plan: plan)
-                        }
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                        .contextMenu {
-                            Button {
-                                setActivePlan(plan)
-                            } label: {
-                                Label("Set as Active", systemImage: "star.fill")
-                            }
-
-                            Button {
-                                archivePlan(plan)
-                            } label: {
-                                Label("Archive", systemImage: "archivebox")
-                            }
-
-                            Button(role: .destructive) {
-                                planToDelete = plan
-                                showingDeleteConfirmation = true
-                            } label: {
-                                Label("Delete Plan", systemImage: "trash")
-                            }
-                        }
-                        .opacity(animateIn ? 1 : 0)
-                        .offset(y: animateIn ? 0 : 10)
-                        .animation(.easeOut(duration: 0.5).delay(0.05), value: animateIn)
-                    }
-                    .onDelete(perform: deleteOtherPlans)
-                } header: {
-                    sectionHeader(title: "Other Plans")
-                        .listRowSeparator(.hidden)
-                }
-            }
-
-            if !archivedPlans.isEmpty {
-                Section {
-                    ForEach(archivedPlans) { plan in
-                        NavigationLink(destination: WorkoutPlanDetailView(plan: plan)) {
-                            PlanRowView(plan: plan)
-                        }
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                        .contextMenu {
-                            Button {
-                                restorePlan(plan)
-                            } label: {
-                                Label("Restore", systemImage: "arrow.uturn.left")
-                            }
-
-                            Button {
-                                restoreAndActivatePlan(plan)
-                            } label: {
-                                Label("Restore & Set Active", systemImage: "star.fill")
-                            }
-
-                            Button(role: .destructive) {
-                                planToDelete = plan
-                                showingDeleteConfirmation = true
-                            } label: {
-                                Label("Delete Plan", systemImage: "trash")
-                            }
-                        }
-                        .opacity(animateIn ? 1 : 0)
-                        .offset(y: animateIn ? 0 : 10)
-                        .animation(.easeOut(duration: 0.5).delay(0.08), value: animateIn)
-                    }
-                    .onDelete(perform: deleteArchivedPlans)
-                } header: {
-                    sectionHeader(title: "Archived Plans")
-                        .listRowSeparator(.hidden)
-                }
-            }
+            .accessibilityLabel("Actions for \(plan.name)")
         }
-        .listStyle(.plain)
-        .listRowSeparator(.hidden)
-        .listSectionSeparator(.hidden)
-        .listRowSeparatorTint(.clear)
-        .listSectionSeparatorTint(.clear)
-        .scrollContentBackground(.hidden)
-        .background(Color.clear)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .homeRaisedSurface()
+        .homeListRow()
+        .contextMenu {
+            if archived {
+                Button("Restore", systemImage: "arrow.uturn.left") { restorePlan(plan) }
+                Button("Restore & Set Active", systemImage: "star") { restoreAndActivatePlan(plan) }
+            } else {
+                Button("Set as Active", systemImage: "star") { setActivePlan(plan) }
+                Button("Archive", systemImage: "archivebox") { archivePlan(plan) }
+            }
+            Button("Delete Plan", systemImage: "trash", role: .destructive) { confirmDelete(plan) }
+        }
     }
 
-    private var homeBackground: some View {
-        ZStack {
-            LinearGradient(
-                colors: [
-                    Color.summitBackground,
-                    Color(hex: "#111114")
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-
-            Circle()
-                .fill(Color.summitOrange.opacity(0.18))
-                .frame(width: 260, height: 260)
-                .blur(radius: 60)
-                .offset(x: 160, y: -120)
-
-            Circle()
-                .fill(Color.summitOrange.opacity(0.08))
-                .frame(width: 220, height: 220)
-                .blur(radius: 80)
-                .offset(x: -160, y: 220)
-        }
-        .ignoresSafeArea()
-    }
-
-    private func sectionHeader(title: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title.uppercased())
-                .font(.custom("Avenir Next", size: 13))
-                .fontWeight(.semibold)
-                .foregroundStyle(Color.summitTextSecondary)
-
-            Rectangle()
-                .fill(
-                    LinearGradient(
-                        colors: [Color.summitOrange, Color.summitOrange.opacity(0.3)],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                )
-                .frame(height: 2)
-                .cornerRadius(1)
-        }
-        .padding(.bottom, 4)
+    private func confirmDelete(_ plan: WorkoutPlan) {
+        planToDelete = plan
+        showingDeleteConfirmation = true
     }
 
     private func deleteOtherPlans(at offsets: IndexSet) {
@@ -409,285 +411,208 @@ struct ContentView: View {
 }
 
 struct PlanRowView: View {
-    @Bindable var plan: WorkoutPlan
-    @Query private var workouts: [Workout]
-
-    init(plan: WorkoutPlan) {
-        _plan = Bindable(wrappedValue: plan)
-        let planId = plan.id
-        _workouts = Query(
-            filter: #Predicate<Workout> { workout in
-                workout.planId == planId
-            }
-        )
-    }
+    let plan: WorkoutPlan
+    let workoutCount: Int
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 10) {
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(plan.isActive ? Color.summitOrange : Color.summitOrange.opacity(0.4))
-                    .frame(width: 6)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text(plan.name)
-                            .font(.custom("Avenir Next", size: 18))
-                            .fontWeight(.semibold)
-                            .foregroundStyle(Color.summitText)
-
-                        Spacer()
-
-                        if plan.isArchived {
-                            statusPill(title: "Archived", color: Color.gray)
-                        } else if plan.isActive {
-                            statusPill(title: "Active", color: Color.summitOrange)
-                        }
-                    }
-
-                    if let description = plan.planDescription {
-                        Text(description)
-                            .font(.custom("Avenir Next", size: 13))
-                            .foregroundStyle(Color.summitTextSecondary)
-                            .lineLimit(2)
-                    }
-
-                    HStack(spacing: 10) {
-                        Label("\(workouts.count)", systemImage: "list.bullet")
-                            .font(.custom("Avenir Next", size: 12))
-                            .foregroundStyle(Color.summitTextTertiary)
-
-                        Text(workouts.count == 1 ? "workout" : "workouts")
-                            .font(.custom("Avenir Next", size: 12))
-                            .foregroundStyle(Color.summitTextTertiary)
-                    }
-                }
+        VStack(alignment: .leading, spacing: 6) {
+            Text(plan.name)
+                .font(HomeTheme.font(17, weight: "DemiBold"))
+                .foregroundStyle(HomeTheme.ink)
+            if let description = plan.planDescription, !description.isEmpty {
+                Text(description)
+                    .font(HomeTheme.font(15, relativeTo: .subheadline))
+                    .foregroundStyle(HomeTheme.secondary)
+                    .lineLimit(2)
             }
+            Text("\(workoutCount) workout\(workoutCount == 1 ? "" : "s")")
+                .font(HomeTheme.font(13, relativeTo: .caption))
+                .foregroundStyle(HomeTheme.secondary)
         }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Color.summitCard)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(Color.summitOrange.opacity(0.12), lineWidth: 1)
-                )
-        )
-    }
-
-    private func statusPill(title: String, color: Color) -> some View {
-        Text(title)
-            .font(.custom("Avenir Next", size: 11))
-            .fontWeight(.semibold)
-            .foregroundStyle(.white)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .background(
-                Capsule()
-                    .fill(color)
-            )
+        .padding(.vertical, 8)
     }
 }
 
 struct ActivePlanCardView: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let plan: WorkoutPlan
+    let workouts: [Workout]
+    let phases: [PlanPhase]
+    let sessions: [WorkoutSession]
+    let changePlan: () -> Void
     let startSession: (Workout) -> Void
 
-    @Query private var workouts: [Workout]
-    @Query private var phases: [PlanPhase]
-    @Query private var sessions: [WorkoutSession]
-
-    init(plan: WorkoutPlan, startSession: @escaping (Workout) -> Void) {
-        self.plan = plan
-        self.startSession = startSession
-        let planId = plan.id
-        _workouts = Query(
-            filter: #Predicate<Workout> { workout in
-                workout.planId == planId
-            },
-            sort: \Workout.orderIndex,
-            order: .forward
-        )
-        _phases = Query(
-            filter: #Predicate<PlanPhase> { phase in
-                phase.planId == planId
-            },
-            sort: \PlanPhase.orderIndex,
-            order: .forward
-        )
-        _sessions = Query(
-            filter: #Predicate<WorkoutSession> { session in
-                session.workoutPlanId == planId && session.isCompleted == true
-            },
-            sort: \WorkoutSession.date,
-            order: .reverse
-        )
-    }
-
-    // All computed from @Query — no modelContext fetches
     private var activePhase: PlanPhase? {
-        guard !phases.isEmpty else { return nil }
-        return phases.first(where: { $0.isActive }) ?? phases.first
-    }
-
-    private var activePhaseName: String? {
-        activePhase?.name
+        phases.first(where: { $0.isActive }) ?? phases.first
     }
 
     private var filteredWorkouts: [Workout] {
-        if let phase = activePhase {
-            return workouts.filter { $0.phaseId == phase.id }
-        }
-        return Array(workouts)
+        if let phase = activePhase { return workouts.filter { $0.phaseId == phase.id } }
+        return workouts
     }
 
+    // Preserve Home's existing phase-aware rotation; unfinished sessions never advance it.
     private var nextWorkout: Workout? {
         let available = filteredWorkouts
         guard !available.isEmpty else { return nil }
-
-        let relevantSessions: [WorkoutSession]
-        if let phase = activePhase {
-            relevantSessions = sessions.filter { $0.phaseId == phase.id }
-        } else {
-            relevantSessions = Array(sessions)
-        }
-
-        guard let lastSession = relevantSessions.first else {
+        let completed = sessions.filter { $0.isCompleted }
+        let relevant = activePhase.map { phase in completed.filter { $0.phaseId == phase.id } } ?? completed
+        guard let lastSession = relevant.first,
+              let lastIndex = available.firstIndex(where: { $0.id == lastSession.workoutTemplateId }) else {
             return available.first
         }
+        return available[(lastIndex + 1) % available.count]
+    }
 
-        if let lastIndex = available.firstIndex(where: { $0.id == lastSession.workoutTemplateId }) {
-            let nextIndex = (lastIndex + 1) % available.count
-            return available[nextIndex]
-        }
-
-        return available.first
+    private func durationEstimate(for workout: Workout) -> Int? {
+        let durations = sessions.filter { $0.isCompleted && $0.workoutTemplateId == workout.id }
+            .prefix(5)
+            .compactMap { SessionDuration.seconds(start: $0.timingStart, end: $0.completedAt, override: $0.durationOverrideSeconds) }
+            .filter { $0 >= 60 && $0 <= 6 * 3600 }
+            .sorted()
+        guard !durations.isEmpty else { return nil }
+        return Int((durations[durations.count / 2] / 60).rounded())
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            NavigationLink(destination: WorkoutPlanDetailView(plan: plan)) {
-                Text(plan.name)
-                    .font(.custom("Avenir Next", size: 24))
-                    .fontWeight(.bold)
-                    .foregroundStyle(Color.summitText)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(3)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .buttonStyle(.plain)
-
-            if let description = plan.planDescription {
-                Text(description)
-                    .font(.custom("Avenir Next", size: 14))
-                    .foregroundStyle(Color.summitTextSecondary)
-                    .lineLimit(2)
-            }
-
-            HStack(spacing: 10) {
-                infoChip(text: "\(workouts.count) workouts", icon: "list.bullet")
-                infoChip(text: "\(sessions.count) sessions", icon: "clock")
-            }
-
-            if let workout = nextWorkout {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Next Up")
-                        .font(.custom("Avenir Next", size: 12))
-                        .fontWeight(.semibold)
-                        .foregroundStyle(Color.summitTextTertiary)
-                        .textCase(.uppercase)
-
-                    Text(workout.name)
-                        .font(.custom("Avenir Next", size: 18))
-                        .fontWeight(.semibold)
-                        .foregroundStyle(Color.summitText)
-
-                    Text("\(workout.exercises.count) exercise\(workout.exercises.count == 1 ? "" : "s")")
-                        .font(.custom("Avenir Next", size: 12))
-                        .foregroundStyle(Color.summitTextSecondary)
-                }
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color.summitOrange.opacity(0.18),
-                                    Color.summitCardElevated.opacity(0.6)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                )
-
-                Button {
-                    startSession(workout)
-                } label: {
-                    HStack {
-                        Spacer()
-                        Label("Start Workout", systemImage: "play.fill")
-                            .font(.custom("Avenir Next", size: 16))
-                            .fontWeight(.semibold)
-                            .foregroundStyle(.white)
-                        Spacer()
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Image(systemName: "dumbbell.fill")
+                    .font(.system(size: 24, weight: .semibold))
+                    .rotationEffect(.degrees(-20))
+                    .foregroundStyle(HomeTheme.orange)
+                    .frame(width: 52, height: 52)
+                    .background(HomeTheme.peach, in: Circle())
+                    .accessibilityHidden(true)
+                NavigationLink(destination: WorkoutPlanDetailView(plan: plan)) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Active Plan")
+                            .font(HomeTheme.font(13, relativeTo: .caption))
+                            .foregroundStyle(HomeTheme.secondary)
+                        Text(plan.name)
+                            .font(HomeTheme.font(19, weight: "Bold", relativeTo: .headline))
+                            .foregroundStyle(HomeTheme.ink)
+                        if let description = plan.planDescription, !description.isEmpty {
+                            Text(description)
+                                .font(HomeTheme.font(12, relativeTo: .caption))
+                                .foregroundStyle(HomeTheme.secondary)
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                        } else if let phase = activePhase {
+                            Text(phase.name).font(HomeTheme.font(12, relativeTo: .caption)).foregroundStyle(HomeTheme.secondary)
+                        }
                     }
-                    .padding(.vertical, 14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .background(
-                    LinearGradient(
-                        colors: [Color.summitOrange, Color(hex: "#FF6A00")],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .shadow(color: Color.summitOrange.opacity(0.35), radius: 10, x: 0, y: 6)
                 .buttonStyle(.plain)
-            } else {
-                Text("Add workouts to this plan to get started")
-                    .font(.custom("Avenir Next", size: 14))
-                    .foregroundStyle(Color.summitTextSecondary)
-                    .padding(.vertical, 8)
+                Button(action: changePlan) {
+                    HStack(spacing: 8) {
+                        if !dynamicTypeSize.isAccessibilitySize { Text("Change") }
+                        Image(systemName: "chevron.right")
+                    }
+                    .font(HomeTheme.font(12, relativeTo: .caption))
+                    .foregroundStyle(HomeTheme.secondary)
+                    .frame(minWidth: 44, minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Change active plan")
             }
-        }
-        .padding(20)
-        .background(
-            ZStack {
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [Color.summitCardElevated, Color.summitCard],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
+            .padding(14)
+            .homeRaisedSurface()
 
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .stroke(Color.summitOrange.opacity(0.18), lineWidth: 1)
+            VStack(alignment: .leading, spacing: 10) {
+                if let workout = nextWorkout {
+                    let hasActiveSession = sessions.contains { $0.workoutTemplateId == workout.id && !$0.isCompleted }
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(hasActiveSession ? "CONTINUE WORKOUT" : "NEXT WORKOUT")
+                                .font(HomeTheme.font(11, weight: "DemiBold", relativeTo: .caption))
+                                .tracking(0.6)
+                                .foregroundStyle(HomeTheme.link)
+                            Text(workout.name)
+                                .font(HomeTheme.font(27, weight: "Bold", relativeTo: .title))
+                                .foregroundStyle(HomeTheme.ink)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 8)
+                        NavigationLink(destination: WorkoutPlanDetailView(plan: plan)) {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(HomeTheme.ink)
+                                .frame(width: 36, height: 36)
+                                .background(HomeTheme.peach.opacity(0.45), in: Circle())
+                                .frame(minWidth: 44, minHeight: 44)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Choose a different workout")
+                    }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 18) { workoutMetadata(workout) }
+                        VStack(alignment: .leading, spacing: 8) { workoutMetadata(workout) }
+                    }
+                    .font(HomeTheme.font(13, relativeTo: .caption))
+                    .foregroundStyle(HomeTheme.secondary)
+                    if !workout.exercises.isEmpty || hasActiveSession {
+                        Button { startSession(workout) } label: {
+                            Label(hasActiveSession ? "Continue Workout" : "Start Workout", systemImage: "play.fill")
+                        }
+                        .buttonStyle(HomePrimaryButtonStyle())
+                        .padding(.top, 4)
+                    } else {
+                        NavigationLink(destination: WorkoutDetailView(workout: workout)) {
+                            Label("Add exercises", systemImage: "plus")
+                        }
+                        .buttonStyle(HomePrimaryButtonStyle())
+                    }
+                } else {
+                    Text("Add your next workout")
+                        .font(HomeTheme.font(23, weight: "Bold", relativeTo: .title2))
+                    NavigationLink(destination: WorkoutPlanDetailView(plan: plan)) {
+                        Label("Set up workouts", systemImage: "plus")
+                    }
+                    .buttonStyle(HomePrimaryButtonStyle())
+                }
             }
-        )
+            .padding(16)
+            .background(alignment: .trailing) {
+                Image(systemName: "dumbbell.fill")
+                    .font(.system(size: 115))
+                    .rotationEffect(.degrees(-28))
+                    .foregroundStyle(HomeTheme.peach.opacity(0.38))
+                    .padding(.trailing, 12)
+                    .accessibilityHidden(true)
+            }
+            .homeRaisedSurface()
+        }
     }
 
-    private func infoChip(text: String, icon: String) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: icon)
-                .font(.caption2)
-            Text(text)
-                .font(.custom("Avenir Next", size: 11))
+    @ViewBuilder
+    private func workoutMetadata(_ workout: Workout) -> some View {
+        Label("\(workout.exercises.count) exercise\(workout.exercises.count == 1 ? "" : "s")", systemImage: "dumbbell.fill")
+            .fixedSize()
+        if let minutes = durationEstimate(for: workout) {
+            Label("~\(minutes) min", systemImage: "clock")
+                .accessibilityLabel("Estimated elapsed time, \(minutes) minutes, from previous completed sessions")
+                .fixedSize()
+        } else {
+            Label("\(workout.exercises.reduce(0) { $0 + $1.numberOfSets }) sets", systemImage: "list.bullet")
+                .fixedSize()
         }
-        .foregroundStyle(Color.summitTextSecondary)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(
-            Capsule()
-                .fill(Color.summitCard)
-        )
     }
 }
 
-#Preview {
+private extension View {
+    func homeListRow() -> some View {
+        self
+            .listRowInsets(EdgeInsets(top: 6, leading: 20, bottom: 6, trailing: 20))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .navigationLinkIndicatorVisibility(.hidden)
+    }
+}
+
+#Preview("Warm Home") {
     ContentView()
         .modelContainer(ModelContainer.preview)
+        .environmentObject(PurchaseManager())
+        .environmentObject(ClipboardStore())
 }

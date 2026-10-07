@@ -188,11 +188,49 @@ struct DataHelpers {
         }
     }
 
+    /// Remove unfinished sessions that never recorded a positive rep. This also
+    /// cleans up drafts left by an app termination before the logger could close.
+    static func discardUnrecordedSessions(in context: ModelContext) throws {
+        let sessions = try context.fetch(FetchDescriptor<WorkoutSession>(
+            predicate: #Predicate<WorkoutSession> { $0.isCompleted == false }
+        ))
+        var removed = false
+        for session in sessions {
+            if try deleteUnrecordedSession(session, in: context) {
+                removed = true
+            }
+        }
+        if removed { try context.save() }
+    }
+
+    @discardableResult
+    static func discardUnrecordedSession(_ session: WorkoutSession, in context: ModelContext) throws -> Bool {
+        let removed = try deleteUnrecordedSession(session, in: context)
+        if removed { try context.save() }
+        return removed
+    }
+
+    private static func deleteUnrecordedSession(_ session: WorkoutSession, in context: ModelContext) throws -> Bool {
+        guard !session.isCompleted else { return false }
+        let sessionId = session.id
+        let logs = try context.fetch(FetchDescriptor<ExerciseLog>(
+            predicate: #Predicate<ExerciseLog> { $0.sessionId == sessionId }
+        ))
+        guard !logs.contains(where: { $0.reps.contains(where: { $0 > 0 }) }) else { return false }
+        context.delete(session)
+        return true
+    }
+
     /// Create or resume a session for the workout template
     static func startSession(
         for workout: Workout,
         in context: ModelContext
     ) -> WorkoutSession {
+        do {
+            try discardUnrecordedSessions(in: context)
+        } catch {
+            print("Error removing unrecorded sessions: \(error)")
+        }
         if let existing = activeSession(for: workout, in: context) {
             return existing
         }
@@ -216,19 +254,31 @@ struct DataHelpers {
             phaseId: workout.phaseId,
             phaseName: phaseName
         )
+        session.timingStatus = "awaitingFirstRep"
         context.insert(session)
 
         let sortedExercises = exercises(for: workout, in: context)
+        let lastSessionLogs = lastCompletedSession(for: workout, in: context)
+            .map { logs(for: $0, in: context) } ?? []
+        var lastLogsByDefinition: [String: ExerciseLog] = [:]
+        for log in lastSessionLogs {
+            lastLogsByDefinition[log.definition.normalizedName] = log
+        }
+
         for (index, exercise) in sortedExercises.enumerated() {
             let reps = Array(repeating: 0, count: exercise.numberOfSets)
             let definition = exercise.definition
             let usesBodyweight = definition.usesBodyweight
+            let lastLog = lastLogsByDefinition[definition.normalizedName]
+            let startingWeight = lastLog?.weight ?? exercise.targetWeight
             let bodyweightSeed = usesBodyweight
-                ? (DataHelpers.suggestedBodyweight(for: definition, in: context) ?? definition.lastBodyweightKg)
+                ? ((lastLog?.bodyweightKg ?? 0) > 0
+                    ? (lastLog?.bodyweightKg ?? 0)
+                    : (DataHelpers.suggestedBodyweight(for: definition, in: context) ?? definition.lastBodyweightKg))
                 : 0
             let log = ExerciseLog(
                 definition: definition,
-                weight: exercise.targetWeight,
+                weight: startingWeight,
                 reps: reps,
                 usesBodyweight: usesBodyweight,
                 bodyweightKg: bodyweightSeed,

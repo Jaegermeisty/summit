@@ -1,0 +1,56 @@
+[
+  {
+    "file": "01-your-training.png",
+    "figmaSource": "01 / Your training.png",
+    "width": 1320,
+    "height": 2868,
+    "mode": "RGB",
+    "profile": "sRGB",
+    "sha256": "a524feeb01a79b7233f2e483fa76bf64781a1e11c97ca09716696fdfd3e73c84"
+  },
+  {
+    "file": "02-every-set.png",
+    "figmaSource": "02 / Every set.png",
+    "width": 1320,
+    "height": 2868,
+    "mode": "RGB",
+    "profile": "sRGB",
+    "sha256": "dea30f3e66c4bb6541a8e599fc7521bc516c533beb1ea9a861270897f655f5bf"
+  },
+  {
+    "file": "03-visible-progress.png",
+    "figmaSource": "03 / Visible progress.png",
+    "width": 1320,
+    "height": 2868,
+    "mode": "RGB",
+    "profile": "sRGB",
+    "sha256": "1d666acd27af1f2e19eb4b05a557d1cfc6a5f4a228e08d3742e9698bb17fadab"
+  },
+  {
+    "file": "04-your-routine.png",
+    "figmaSource": "04 / Your routine.png",
+    "width": 1320,
+    "height": 2868,
+    "mode": "RGB",
+    "profile": "sRGB",
+    "sha256": "471b0f3762b3f93cb49a418346660da3e8aca5de33599042de714eff8b1cff40"
+  },
+  {
+    "file": "05-your-lifts.png",
+    "figmaSource": "05 / Your lifts.png",
+    "width": 1320,
+    "height": 2868,
+    "mode": "RGB",
+    "profile": "sRGB",
+    "sha256": "16ff54681fa53af64a2519751070b0eb3beb3dc1701a36b8929bced13600881a"
+  },
+  {
+    "file": "06-your-history.png",
+    "figmaSource": "06 / Your history.png",
+    "width": 1320,
+    "height": 2868,
+    "mode": "RGB",
+    "profile": "sRGB",
+    "sha256": "27d5dadd22387f2a26e9ace4cb082fa2cc579a8f697a5cffc23e342812e26438"
+  }
+]

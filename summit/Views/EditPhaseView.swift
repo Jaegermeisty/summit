@@ -24,122 +24,25 @@ struct EditPhaseView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                formBackground
-
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
-                        formHeader
-
-                        fieldCard(
-                            title: "Name",
-                            helper: "Rename this phase as it appears in your plan."
-                        ) {
-                            TextField("Phase Name", text: $phaseName)
-                                .textInputAutocapitalization(.words)
-                        }
-
-                        fieldCard(
-                            title: "Notes",
-                            helper: "Optional notes about how long to run this phase."
-                        ) {
-                            TextField("Notes (optional)", text: $phaseNotes, axis: .vertical)
-                                .lineLimit(2...4)
-                        }
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 12)
-                    .padding(.bottom, 30)
-                }
+        WorkoutFormPage(
+            title: "Edit phase",
+            subtitle: "Keep this training block up to date.",
+            actionTitle: "Save changes",
+            canSubmit: !phaseName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            onCancel: { dismiss() },
+            onSubmit: saveChanges
+        ) {
+            WorkoutFormCard(title: "Phase name", helper: "This name appears in your plan.") {
+                TextField("Name your phase", text: $phaseName)
+                    .textInputAutocapitalization(.words)
+                    .workoutFormInput()
             }
-            .navigationTitle("Edit Phase")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.hidden, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        dismiss()
-                    }
-                    .foregroundStyle(Color.summitTextSecondary)
-                }
-
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        saveChanges()
-                    }
-                    .disabled(phaseName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(phaseName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Color.summitTextTertiary : Color.summitOrange)
-                }
+            WorkoutFormCard(title: "Notes", helper: "Optional details about this training block.") {
+                TextField("Add phase notes", text: $phaseNotes, axis: .vertical)
+                    .lineLimit(2...4)
+                    .workoutFormInput(minHeight: 82)
             }
         }
-    }
-
-    private var formHeader: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Edit phase")
-                .font(.custom("Avenir Next", size: 22))
-                .fontWeight(.semibold)
-                .foregroundStyle(Color.summitText)
-        }
-    }
-
-    private func fieldCard<Content: View>(
-        title: String,
-        helper: String,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title)
-                .font(.custom("Avenir Next", size: 13))
-                .fontWeight(.semibold)
-                .foregroundStyle(Color.summitTextSecondary)
-
-            content()
-                .font(.custom("Avenir Next", size: 16))
-                .foregroundStyle(Color.summitText)
-                .accentColor(Color.summitOrange)
-                .textFieldStyle(.plain)
-                .padding(12)
-                .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color.summitCardElevated)
-                )
-
-            Text(helper)
-                .font(.custom("Avenir Next", size: 12))
-                .foregroundStyle(Color.summitTextTertiary)
-        }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Color.summitCard)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(Color.summitOrange.opacity(0.12), lineWidth: 1)
-                )
-        )
-    }
-
-    private var formBackground: some View {
-        ZStack {
-            LinearGradient(
-                colors: [
-                    Color.summitBackground,
-                    Color(hex: "#111114")
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-
-            Circle()
-                .fill(Color.summitOrange.opacity(0.12))
-                .frame(width: 240, height: 240)
-                .blur(radius: 60)
-                .offset(x: 140, y: -140)
-        }
-        .ignoresSafeArea()
     }
 
     private func saveChanges() {

@@ -19,7 +19,9 @@ private enum AnalyticsMode: String, CaseIterable, Identifiable {
 
 struct AnalyticsView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject private var purchaseManager: PurchaseManager
+    @State private var purchaseNotice: PurchaseNotice?
     @Query(sort: \ExerciseDefinition.name, order: .forward) private var definitions: [ExerciseDefinition]
     @Query(
         filter: #Predicate<WorkoutPlan> { plan in
@@ -30,11 +32,18 @@ struct AnalyticsView: View {
     ) private var plans: [WorkoutPlan]
     @AppStorage(WeightUnit.storageKey) private var weightUnitRaw: String = WeightUnit.kg.rawValue
 
+    @State private var period: AnalyticsPeriod = .quarter
+    @State private var snapshotNow = SummitClock.now
+    @State private var observations: [AnalyticsObservation] = []
+    @State private var sessionSamples: [AnalyticsSessionSample] = []
+    @State private var allPlanSamples: [AnalyticsPlanSample] = []
+    @State private var overviewError = false
     @State private var mode: AnalyticsMode = .exercise
     @State private var selectedExerciseId: UUID?
     @State private var selectedPlanId: UUID?
     @AppStorage("pinnedExerciseIds") private var pinnedExerciseIdsData: Data = Data()
 
+    @State private var bestRecentSet: (load: Double, reps: Int, date: Date)?
     @State private var exerciseSeries: [ExerciseMetricPoint] = []
     @State private var planSeries: [PlanMetricPoint] = []
     @State private var showingPlanStrengthInfo = false
@@ -51,20 +60,36 @@ struct AnalyticsView: View {
 
     var body: some View {
         analyticsContent
-        .navigationTitle("Analytics")
+        .tint(HomeTheme.link)
+        .environment(\.colorScheme, .light)
+        .purchaseFeedback($purchaseNotice)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .onAppear {
+            snapshotNow = SummitClock.now
+            reloadOverview()
             if selectedExerciseId == nil {
+                #if SUMMIT_SCREENSHOTS
+                selectedExerciseId = definitions.first { $0.name == "Bench Press" }?.id
+                #else
                 selectedExerciseId = definitions.first?.id
+                #endif
             }
             if selectedPlanId == nil {
-                selectedPlanId = plans.first?.id
+                selectedPlanId = plans.first(where: { $0.isActive })?.id ?? plans.first?.id
             }
             prunePinnedIds(using: definitions)
             reloadExerciseSeries()
             reloadPlanSeries()
         }
+        .onChange(of: period) { _, _ in
+            selectedExercisePoint = nil
+            selectedPlanStrengthPoint = nil
+            selectedPlanVolumePoint = nil
+            reloadExerciseSeries()
+            reloadPlanSeries()
+        }
+        .onChange(of: purchaseManager.isPro) { _, _ in reloadOverview() }
         .onChange(of: definitions) { _, newDefinitions in
             prunePinnedIds(using: newDefinitions)
             if selectedExerciseId == nil || !newDefinitions.contains(where: { $0.id == selectedExerciseId }) {
@@ -73,7 +98,7 @@ struct AnalyticsView: View {
         }
         .onChange(of: plans) { _, newPlans in
             if selectedPlanId == nil || !newPlans.contains(where: { $0.id == selectedPlanId }) {
-                selectedPlanId = newPlans.first?.id
+                selectedPlanId = newPlans.first(where: { $0.isActive })?.id ?? newPlans.first?.id
             }
         }
         .onChange(of: selectedExerciseId) { _, _ in
@@ -84,55 +109,175 @@ struct AnalyticsView: View {
         }
     }
 
+    private var overview: AnalyticsOverview {
+        AnalyticsOverview(observations: observations, samples: sessionSamples, plans: allPlanSamples,
+                          period: period, now: snapshotNow, calendar: SummitClock.calendar)
+    }
+
     private var analyticsContent: some View {
-        ZStack {
-            analyticsBackground
-
+        GeometryReader { geometry in
+            let wide = geometry.size.width >= 760 && !dynamicTypeSize.isAccessibilitySize
             ScrollView {
-                VStack(spacing: 20) {
-                    analyticsModePicker
-
-                    if !purchaseManager.isPro {
-                        proSummaryCard
-                            .padding(.horizontal, 16)
+                if wide {
+                    HStack(alignment: .top, spacing: 24) {
+                        analyticsLead(compactColumn: true)
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                        analyticsExplore(showBothModes: purchaseManager.isPro)
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
                     }
-
-                    if mode == .exercise {
-                        exerciseSection
-                    } else {
-                        planSection
+                    .padding(.horizontal, 28)
+                    .padding(.bottom, 56)
+                    .frame(maxWidth: 1260)
+                    .frame(maxWidth: .infinity)
+                } else {
+                    VStack(alignment: .leading, spacing: 14) {
+                        analyticsLead(compactColumn: false)
+                        analyticsExplore(showBothModes: false)
                     }
+                    .frame(maxWidth: 800)
+                    .padding(.bottom, 40)
+                    .frame(maxWidth: .infinity)
                 }
-                .padding(.top, 16)
-                .padding(.bottom, 32)
+            }
+            .foregroundStyle(HomeTheme.ink)
+            .safeAreaPadding(.top, wide ? 24 : 12)
+        }
+        .background(analyticsBackground)
+    }
+
+    @ViewBuilder
+    private func analyticsLead(compactColumn: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            analyticsHeader.padding(.horizontal, 16)
+            if purchaseManager.isPro {
+                if overviewError {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Couldn’t load your overview.")
+                        Button("Try again", action: reloadOverview)
+                    }.padding(20)
+                } else {
+                    AnalyticsOverviewView(overview: overview, period: period, unit: weightUnit, compactColumn: compactColumn)
+                        .padding(.horizontal, 16)
+                }
+            } else {
+                proSummaryCard.padding(.horizontal, 16)
             }
         }
     }
 
-    private var proPriceLine: String {
-        let price = purchaseManager.product?.displayPrice ?? "$4.99"
-        return "One-time purchase • \(price)"
+    private func analyticsExplore(showBothModes: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if showBothModes {
+                Text("Explore your data")
+                    .font(HomeTheme.font(22, weight: "DemiBold", relativeTo: .title2))
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                exerciseSection
+                Text("Plan progress")
+                    .font(HomeTheme.font(22, weight: "DemiBold", relativeTo: .title2))
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                planSection
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        Text("Explore your data").font(HomeTheme.font(20, weight: "DemiBold", relativeTo: .title2))
+                        Spacer(minLength: 0)
+                        analyticsModePicker.frame(width: 160)
+                    }
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Explore your data").font(HomeTheme.font(22, weight: "DemiBold", relativeTo: .title2))
+                        analyticsModePicker
+                    }
+                }.padding(.horizontal, 16).padding(.top, 8)
+                if mode == .exercise { exerciseSection } else { planSection }
+                }
+        }
+    }
+
+    private var analyticsHeader: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .center, spacing: 12) {
+                Text("Analytics")
+                    .font(HomeTheme.font(32, weight: "Bold", relativeTo: .largeTitle))
+                Spacer(minLength: 8)
+                periodMenu
+            }
+
+            if !overviewError {
+                AnalyticsMascotSummary(state: overview.mascotState)
+            }
+        }
+    }
+
+    private var periodMenu: some View {
+        Menu {
+            ForEach(AnalyticsPeriod.allCases) { choice in
+                Button {
+                    period = choice
+                } label: {
+                    if period == choice {
+                        Label(choice.menuTitle, systemImage: "checkmark")
+                    } else {
+                        Text(choice.menuTitle)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Text(period.rawValue)
+                    .font(HomeTheme.font(13, weight: "DemiBold"))
+                    .foregroundStyle(HomeTheme.ink)
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(HomeTheme.secondary)
+            }
+            .padding(.horizontal, 11)
+            .frame(minWidth: 72, minHeight: 36)
+            .background(HomeTheme.surface.opacity(0.72), in: Capsule())
+            .overlay {
+                Capsule()
+                    .stroke(HomeTheme.divider.opacity(0.75), lineWidth: 0.7)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Analytics period, \(period.menuTitle)")
     }
 
     private var proSummaryCard: some View {
-        HistoryUpsellCard(
-            title: "Unlock Pro",
-            subtitle: "Get full history and analytics across your plans.",
-            features: [
-                "Exercise 1RM trends",
-                "Plan strength & volume",
-                "Full workout history"
-            ],
-            priceText: proPriceLine,
-            billingText: "Pay once, unlock forever",
-            primaryTitle: "Unlock Pro",
-            primaryAction: {
-                Task { await purchaseManager.purchase() }
-            },
-            restoreAction: {
-                Task { await purchaseManager.restorePurchases() }
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "chart.line.uptrend.xyaxis")
+                    .font(.system(size: 26, weight: .medium))
+                    .accessibilityHidden(true)
+                Text("Analytics with Pro")
+                    .font(HomeTheme.font(24, weight: "DemiBold", relativeTo: .title2))
+                    .fixedSize(horizontal: false, vertical: true)
             }
-        )
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Text("Estimated 1RM trends, training insights, and plan-cycle comparisons from your recorded workouts.")
+                .font(HomeTheme.font(15)).foregroundStyle(HomeTheme.secondary)
+            Button { Task { purchaseNotice = await purchaseManager.purchase() } } label: { Text("Unlock Pro") }
+                .buttonStyle(HomePrimaryButtonStyle())
+                .disabled(purchaseManager.isProcessing)
+            HStack {
+                Text(purchaseManager.product.map { "\($0.displayPrice) · One-time purchase" } ?? "One-time purchase")
+                Spacer()
+                Button("Restore") { Task { purchaseNotice = await purchaseManager.restorePurchases() } }.frame(minHeight: 44)
+                    .disabled(purchaseManager.isProcessing)
+            }.font(HomeTheme.font(12))
+        }.padding(20).homeRaisedSurface()
+    }
+
+    private func reloadOverview() {
+        do {
+            let data = try AnalyticsDataSource.samples(in: modelContext)
+            observations = data.observations
+            sessionSamples = data.sessions
+            allPlanSamples = plans.map { .init(id: $0.id.uuidString, name: $0.name, points: AnalyticsDataSource.cycles(for: $0, in: modelContext)) }
+            overviewError = false
+        } catch { overviewError = true }
     }
 
     private var exerciseSection: some View {
@@ -143,13 +288,13 @@ struct AnalyticsView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 6) {
                         Text("Exercise")
-                            .font(.custom("Avenir Next", size: 14))
-                            .foregroundStyle(Color.summitTextSecondary)
+                            .font(HomeTheme.font(14))
+                            .foregroundStyle(HomeTheme.secondary)
                         Button {
                             showingExerciseInfo = true
                         } label: {
                             Image(systemName: "questionmark.circle")
-                                .foregroundStyle(Color.summitTextSecondary)
+                                .foregroundStyle(HomeTheme.secondary)
                         }
                         .buttonStyle(.plain)
                     }
@@ -160,18 +305,18 @@ struct AnalyticsView: View {
                         } label: {
                             HStack(spacing: 6) {
                                 Text(selectedExerciseName)
-                                    .lineLimit(1)
+                                    .lineLimit(2)
                                     .truncationMode(.tail)
-                                    .font(.custom("Avenir Next", size: 16))
+                                    .font(HomeTheme.font(16))
                                 Image(systemName: "chevron.up.chevron.down")
                                     .font(.caption)
                             }
-                            .foregroundStyle(Color.summitText)
+                            .foregroundStyle(HomeTheme.ink)
                             .padding(.vertical, 8)
                             .padding(.horizontal, 12)
                             .background(
                                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(Color.summitCardElevated)
+                                    .fill(HomeTheme.quietSurface)
                             )
                         }
                         .buttonStyle(.plain)
@@ -180,15 +325,16 @@ struct AnalyticsView: View {
                             togglePinForSelectedExercise()
                         } label: {
                             Image(systemName: isSelectedExercisePinned ? "pin.slash" : "pin")
-                                .foregroundStyle(isSelectedExercisePinned ? Color.summitTextSecondary : Color.summitOrange)
+                                .foregroundStyle(isSelectedExercisePinned ? HomeTheme.secondary : HomeTheme.orange)
                                 .padding(8)
                                 .background(
                                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .fill(Color.summitCardElevated)
+                                        .fill(HomeTheme.quietSurface)
                                 )
                         }
                         .buttonStyle(.plain)
                         .disabled(selectedExerciseId == nil)
+                        .accessibilityLabel(isSelectedExercisePinned ? "Unpin exercise" : "Pin exercise")
                     }
                 }
             }
@@ -203,31 +349,44 @@ struct AnalyticsView: View {
                 infoCard {
                     ContentUnavailableView {
                         Label("No Exercise Data", systemImage: "chart.line.uptrend.xyaxis")
-                            .foregroundStyle(Color.summitText)
+                            .foregroundStyle(HomeTheme.ink)
                     } description: {
-                        Text("Complete a workout to see your progress here")
-                            .foregroundStyle(Color.summitTextSecondary)
+                        Text("No recorded observations in this period. Try a longer range or complete a workout.")
+                            .foregroundStyle(HomeTheme.secondary)
                     }
                 }
                 .padding(.horizontal, 16)
             } else {
                 infoCard {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("Estimated 1RM (\(weightUnit.symbol))").font(HomeTheme.font(18, weight: "DemiBold"))
+                        if let best = bestRecentSet {
+                            Text("Best recorded set: \(weightUnit.format(best.load)) \(weightUnit.symbol) effective load × \(best.reps) reps")
+                                .font(HomeTheme.font(12)).foregroundStyle(HomeTheme.secondary)
+                        }
+                        if let latest = exerciseSeries.last {
+                            Text("Latest: \(weightUnit.format(latest.oneRepMax)) \(weightUnit.symbol)")
+                                .font(HomeTheme.font(14)).foregroundStyle(HomeTheme.secondary)
+                        }
+                    let chartValues = exerciseSeries.map { weightUnit.fromKg($0.oneRepMax) }
+                    let chartLow = max(0, (chartValues.min() ?? 0) * 0.9)
+                    let chartHigh = max(chartLow + 1, (chartValues.max() ?? 1) * 1.05)
                     Chart(exerciseSeries) { point in
                         LineMark(
                             x: .value("Date", point.date),
                             y: .value("1RM", weightUnit.fromKg(point.oneRepMax))
                         )
-                        .foregroundStyle(Color.summitOrange)
+                        .foregroundStyle(HomeTheme.orange)
 
                         PointMark(
                             x: .value("Date", point.date),
                             y: .value("1RM", weightUnit.fromKg(point.oneRepMax))
                         )
-                        .foregroundStyle(Color.summitOrange)
+                        .foregroundStyle(HomeTheme.orange)
 
                         if let selected = selectedExercisePoint {
                             RuleMark(x: .value("Date", selected.date))
-                                .foregroundStyle(Color.summitOrange.opacity(0.3))
+                                .foregroundStyle(HomeTheme.orange.opacity(0.3))
                                 .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
 
                             PointMark(
@@ -235,38 +394,39 @@ struct AnalyticsView: View {
                                 y: .value("1RM", weightUnit.fromKg(selected.oneRepMax))
                             )
                             .symbolSize(60)
-                            .foregroundStyle(Color.summitOrange)
+                            .foregroundStyle(HomeTheme.orange)
                             .annotation(position: .top, alignment: .leading) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(selected.date, format: .dateTime.month().day())
                                         .font(.caption2)
-                                        .foregroundStyle(Color.summitTextSecondary)
+                                        .foregroundStyle(HomeTheme.secondary)
                                     Text("\(weightUnit.format(selected.oneRepMax)) \(weightUnit.symbol)")
                                         .font(.caption)
-                                        .foregroundStyle(Color.summitText)
+                                        .foregroundStyle(HomeTheme.ink)
                                 }
                                 .padding(6)
                                 .background(
                                     RoundedRectangle(cornerRadius: 6)
-                                        .fill(Color.summitCardElevated)
+                                        .fill(HomeTheme.quietSurface)
                                 )
                             }
                         }
                     }
+                    .chartYScale(domain: chartLow...chartHigh)
                     .chartXAxis {
                         AxisMarks(values: .automatic) { _ in
                             AxisGridLine()
-                                .foregroundStyle(Color.summitTextTertiary.opacity(0.2))
+                                .foregroundStyle(HomeTheme.secondary.opacity(0.2))
                             AxisValueLabel(format: .dateTime.month().day())
-                                .foregroundStyle(Color.summitTextSecondary)
+                                .foregroundStyle(HomeTheme.secondary)
                         }
                     }
                     .chartYAxis {
                         AxisMarks(position: .leading) { _ in
                             AxisGridLine()
-                                .foregroundStyle(Color.summitTextTertiary.opacity(0.2))
+                                .foregroundStyle(HomeTheme.secondary.opacity(0.2))
                             AxisValueLabel()
-                                .foregroundStyle(Color.summitTextSecondary)
+                                .foregroundStyle(HomeTheme.secondary)
                         }
                     }
                     .chartOverlay { proxy in
@@ -293,6 +453,7 @@ struct AnalyticsView: View {
                         }
                     }
                     .frame(height: 240)
+                    }
                 }
                 .padding(.horizontal, 16)
             }
@@ -300,7 +461,7 @@ struct AnalyticsView: View {
         .alert("Exercise Progress", isPresented: $showingExerciseInfo) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Each point shows your best-set estimated 1RM for that exercise on that day (weight × (1 + reps/30)).")
+            Text("Each point is one completed exercise log, not a daily average. Estimated 1RM = effective load × (1 + best reps/30). Bodyweight effective load = max(0, bodyweight + external weight) × factor. Historical zero-rep logs retain the original load fallback in this detailed chart; the insight layer excludes them.")
         }
         .sheet(isPresented: $showingExercisePicker) {
             exercisePickerSheet(pinnedIds: pinnedIds)
@@ -311,10 +472,6 @@ struct AnalyticsView: View {
         VStack(spacing: 16) {
             infoCard {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Plan")
-                        .font(.custom("Avenir Next", size: 14))
-                        .foregroundStyle(Color.summitTextSecondary)
-
                     Menu {
                         ForEach(plans) { plan in
                             Button(plan.name) {
@@ -323,19 +480,21 @@ struct AnalyticsView: View {
                         }
                     } label: {
                         HStack(spacing: 6) {
+                            Image(systemName: "list.bullet")
                             Text(selectedPlanName)
-                                .lineLimit(1)
+                                .lineLimit(2)
                                 .truncationMode(.tail)
-                                .font(.custom("Avenir Next", size: 16))
-                            Image(systemName: "chevron.up.chevron.down")
+                                .font(HomeTheme.font(16))
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.down")
                                 .font(.caption)
                         }
-                        .foregroundStyle(Color.summitText)
+                        .foregroundStyle(HomeTheme.ink)
                         .padding(.vertical, 8)
                         .padding(.horizontal, 12)
                         .background(
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(Color.summitCardElevated)
+                                .fill(HomeTheme.quietSurface)
                         )
                     }
                     .buttonStyle(.plain)
@@ -346,14 +505,14 @@ struct AnalyticsView: View {
             if !purchaseManager.isPro {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 6) {
-                        Text("Plan Strength Score")
-                            .font(.custom("Avenir Next", size: 14))
-                            .foregroundStyle(Color.summitTextSecondary)
+                        Text("Plan Strength Score (\(weightUnit.symbol))")
+                            .font(HomeTheme.font(17, weight: "DemiBold"))
+                            .foregroundStyle(HomeTheme.secondary)
                         Button {
                             showingPlanStrengthInfo = true
                         } label: {
                             Image(systemName: "questionmark.circle")
-                                .foregroundStyle(Color.summitTextSecondary)
+                                .foregroundStyle(HomeTheme.secondary)
                         }
                         .buttonStyle(.plain)
                     }
@@ -365,14 +524,14 @@ struct AnalyticsView: View {
                     .padding(.horizontal, 16)
 
                     HStack(spacing: 6) {
-                        Text("Plan Volume")
-                            .font(.custom("Avenir Next", size: 14))
-                            .foregroundStyle(Color.summitTextSecondary)
+                        Text("Plan Volume (\(weightUnit.symbol)·reps)")
+                            .font(HomeTheme.font(17, weight: "DemiBold"))
+                            .foregroundStyle(HomeTheme.secondary)
                         Button {
                             showingPlanVolumeInfo = true
                         } label: {
                             Image(systemName: "questionmark.circle")
-                                .foregroundStyle(Color.summitTextSecondary)
+                                .foregroundStyle(HomeTheme.secondary)
                         }
                         .buttonStyle(.plain)
                     }
@@ -387,50 +546,57 @@ struct AnalyticsView: View {
                 infoCard {
                     ContentUnavailableView {
                         Label("No Plan Data", systemImage: "chart.bar.xaxis")
-                            .foregroundStyle(Color.summitText)
+                            .foregroundStyle(HomeTheme.ink)
                     } description: {
-                        Text("Complete workouts in this plan to see progress")
-                            .foregroundStyle(Color.summitTextSecondary)
+                        Text("No full cycles in this period. A cycle needs every workout in the current plan/phase. Try All to see older cycles.")
+                            .foregroundStyle(HomeTheme.secondary)
                     }
                 }
                 .padding(.horizontal, 16)
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 6) {
-                        Text("Plan Strength Score")
-                            .font(.custom("Avenir Next", size: 14))
-                            .foregroundStyle(Color.summitTextSecondary)
+                        Text("Plan Strength Score (\(weightUnit.symbol))")
+                            .font(HomeTheme.font(17, weight: "DemiBold"))
+                            .foregroundStyle(HomeTheme.secondary)
                         Button {
                             showingPlanStrengthInfo = true
                         } label: {
                             Image(systemName: "questionmark.circle")
-                                .foregroundStyle(Color.summitTextSecondary)
+                                .foregroundStyle(HomeTheme.secondary)
                         }
                         .buttonStyle(.plain)
                     }
                     .padding(.horizontal, 16)
 
                     infoCard {
-                        strengthChart
+                        VStack(alignment: .leading, spacing: 16) {
+                            planInterpretation(volume: false)
+                            strengthChart
+                            planDrivers
+                        }
                     }
                     .padding(.horizontal, 16)
 
                     HStack(spacing: 6) {
-                        Text("Plan Volume")
-                            .font(.custom("Avenir Next", size: 14))
-                            .foregroundStyle(Color.summitTextSecondary)
+                        Text("Plan Volume (\(weightUnit.symbol)·reps)")
+                            .font(HomeTheme.font(17, weight: "DemiBold"))
+                            .foregroundStyle(HomeTheme.secondary)
                         Button {
                             showingPlanVolumeInfo = true
                         } label: {
                             Image(systemName: "questionmark.circle")
-                                .foregroundStyle(Color.summitTextSecondary)
+                                .foregroundStyle(HomeTheme.secondary)
                         }
                         .buttonStyle(.plain)
                     }
                     .padding(.horizontal, 16)
 
                     infoCard {
-                        volumeChart
+                        VStack(alignment: .leading, spacing: 16) {
+                            planInterpretation(volume: true)
+                            volumeChart
+                        }
                     }
                     .padding(.horizontal, 16)
                 }
@@ -444,7 +610,47 @@ struct AnalyticsView: View {
         .alert("Plan Volume", isPresented: $showingPlanVolumeInfo) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("One point per full plan cycle. Total volume is the sum of weight × reps across all sets and exercises in that cycle.")
+            Text("One point per full plan cycle. Total volume is the sum of effective load × reps across all sets and exercises in that cycle, shown in kg·reps or lb·reps. Bodyweight logs retain their recorded bodyweight factor. Cycles use current template membership.")
+        }
+    }
+
+    @ViewBuilder private func planInterpretation(volume: Bool) -> some View {
+        if let latest = planSeries.last {
+            Text("\(weightUnit.format(volume ? latest.volume : latest.strengthScore)) \(weightUnit.symbol)\(volume ? "·reps" : "")")
+                .font(HomeTheme.font(26, weight: "DemiBold", relativeTo: .title2))
+            let pair = Array(planSeries.suffix(2))
+            if pair.count == 2, AnalyticsOverview.comparable(pair),
+               let change = AnalyticsOverview.percentage(from: volume ? pair[0].volume : pair[0].strengthScore,
+                                                         to: volume ? pair[1].volume : pair[1].strengthScore) {
+                Text(String(format: "%+.1f%% vs previous comparable cycle", change))
+                    .font(HomeTheme.font(13, weight: "Medium"))
+                    .foregroundStyle(change >= 0 ? SessionStyle.evergreen : HomeTheme.secondary)
+            } else {
+                Text("\(planSeries.count) completed cycle\(planSeries.count == 1 ? "" : "s") · comparison needs matching cycle composition")
+                    .font(HomeTheme.font(12)).foregroundStyle(HomeTheme.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder private var planDrivers: some View {
+        let changed = AnalyticsOverview.drivers(planSeries)
+        if !changed.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("What changed?").font(HomeTheme.font(17, weight: "DemiBold"))
+                    Text("Estimated 1RM contributions vs previous cycle").font(HomeTheme.font(11)).foregroundStyle(HomeTheme.secondary)
+                    ForEach(Array(changed.prefix(3))) { driver in
+                        let delta = driver.delta
+                        HStack {
+                            Text(driver.name)
+                            Spacer()
+                            Text(String(format:"%+.1f %@", weightUnit.fromKg(delta), weightUnit.symbol))
+                                .foregroundStyle(delta > 0 ? SessionStyle.evergreen : HomeTheme.secondary)
+                        }.font(HomeTheme.font(13))
+                        Divider().overlay(HomeTheme.divider)
+                    }
+                    Text("Contributions are summed when an exercise appears in multiple workouts.")
+                        .font(HomeTheme.font(11)).foregroundStyle(HomeTheme.secondary)
+                }
         }
     }
 
@@ -525,10 +731,10 @@ struct AnalyticsView: View {
                         infoCard {
                             ContentUnavailableView {
                                 Label("No Exercises", systemImage: "dumbbell")
-                                    .foregroundStyle(Color.summitText)
+                                    .foregroundStyle(HomeTheme.ink)
                             } description: {
                                 Text("Add exercises to see them here.")
-                                    .foregroundStyle(Color.summitTextSecondary)
+                                    .foregroundStyle(HomeTheme.secondary)
                             }
                         }
                         .listRowBackground(Color.clear)
@@ -557,16 +763,16 @@ struct AnalyticsView: View {
                 x: .value("Date", point.date),
                 y: .value("Strength", weightUnit.fromKg(point.strengthScore))
             )
-            .foregroundStyle(Color.summitOrange)
+            .foregroundStyle(HomeTheme.orange)
             PointMark(
                 x: .value("Date", point.date),
                 y: .value("Strength", weightUnit.fromKg(point.strengthScore))
             )
-            .foregroundStyle(Color.summitOrange)
+            .foregroundStyle(HomeTheme.orange)
 
             if let selected = selectedPlanStrengthPoint {
                 RuleMark(x: .value("Date", selected.date))
-                    .foregroundStyle(Color.summitOrange.opacity(0.3))
+                    .foregroundStyle(HomeTheme.orange.opacity(0.3))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
 
                 PointMark(
@@ -574,20 +780,20 @@ struct AnalyticsView: View {
                     y: .value("Strength", weightUnit.fromKg(selected.strengthScore))
                 )
                 .symbolSize(60)
-                .foregroundStyle(Color.summitOrange)
+                .foregroundStyle(HomeTheme.orange)
                 .annotation(position: .top, alignment: .leading) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(selected.date, format: .dateTime.month().day())
                             .font(.caption2)
-                            .foregroundStyle(Color.summitTextSecondary)
+                            .foregroundStyle(HomeTheme.secondary)
                         Text("\(weightUnit.format(selected.strengthScore)) \(weightUnit.symbol)")
                             .font(.caption)
-                            .foregroundStyle(Color.summitText)
+                            .foregroundStyle(HomeTheme.ink)
                     }
                     .padding(6)
                     .background(
                         RoundedRectangle(cornerRadius: 6)
-                            .fill(Color.summitCardElevated)
+                            .fill(HomeTheme.quietSurface)
                     )
                 }
             }
@@ -595,17 +801,17 @@ struct AnalyticsView: View {
         .chartXAxis {
             AxisMarks(values: .automatic) { _ in
                 AxisGridLine()
-                    .foregroundStyle(Color.summitTextTertiary.opacity(0.2))
+                    .foregroundStyle(HomeTheme.secondary.opacity(0.2))
                 AxisValueLabel(format: .dateTime.month().day())
-                    .foregroundStyle(Color.summitTextSecondary)
+                    .foregroundStyle(HomeTheme.secondary)
             }
         }
         .chartYAxis {
             AxisMarks(position: .leading) { _ in
                 AxisGridLine()
-                    .foregroundStyle(Color.summitTextTertiary.opacity(0.2))
+                    .foregroundStyle(HomeTheme.secondary.opacity(0.2))
                 AxisValueLabel()
-                    .foregroundStyle(Color.summitTextSecondary)
+                    .foregroundStyle(HomeTheme.secondary)
             }
         }
         .chartYScale(domain: planStrengthDomain)
@@ -641,16 +847,16 @@ struct AnalyticsView: View {
                 x: .value("Date", point.date),
                 y: .value("Volume", weightUnit.fromKg(point.volume))
             )
-            .foregroundStyle(Color.summitOrange)
+            .foregroundStyle(HomeTheme.orange)
             PointMark(
                 x: .value("Date", point.date),
                 y: .value("Volume", weightUnit.fromKg(point.volume))
             )
-            .foregroundStyle(Color.summitOrange)
+            .foregroundStyle(HomeTheme.orange)
 
             if let selected = selectedPlanVolumePoint {
                 RuleMark(x: .value("Date", selected.date))
-                    .foregroundStyle(Color.summitOrange.opacity(0.3))
+                    .foregroundStyle(HomeTheme.orange.opacity(0.3))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
 
                 PointMark(
@@ -658,20 +864,20 @@ struct AnalyticsView: View {
                     y: .value("Volume", weightUnit.fromKg(selected.volume))
                 )
                 .symbolSize(60)
-                .foregroundStyle(Color.summitOrange)
+                .foregroundStyle(HomeTheme.orange)
                 .annotation(position: .top, alignment: .leading) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(selected.date, format: .dateTime.month().day())
                             .font(.caption2)
-                            .foregroundStyle(Color.summitTextSecondary)
+                            .foregroundStyle(HomeTheme.secondary)
                         Text("\(weightUnit.format(selected.volume)) \(weightUnit.symbol)")
                             .font(.caption)
-                            .foregroundStyle(Color.summitText)
+                            .foregroundStyle(HomeTheme.ink)
                     }
                     .padding(6)
                     .background(
                         RoundedRectangle(cornerRadius: 6)
-                            .fill(Color.summitCardElevated)
+                            .fill(HomeTheme.quietSurface)
                     )
                 }
             }
@@ -679,17 +885,17 @@ struct AnalyticsView: View {
         .chartXAxis {
             AxisMarks(values: .automatic) { _ in
                 AxisGridLine()
-                    .foregroundStyle(Color.summitTextTertiary.opacity(0.2))
+                    .foregroundStyle(HomeTheme.secondary.opacity(0.2))
                 AxisValueLabel(format: .dateTime.month().day())
-                    .foregroundStyle(Color.summitTextSecondary)
+                    .foregroundStyle(HomeTheme.secondary)
             }
         }
         .chartYAxis {
             AxisMarks(position: .leading) { _ in
                 AxisGridLine()
-                    .foregroundStyle(Color.summitTextTertiary.opacity(0.2))
+                    .foregroundStyle(HomeTheme.secondary.opacity(0.2))
                 AxisValueLabel()
-                    .foregroundStyle(Color.summitTextSecondary)
+                    .foregroundStyle(HomeTheme.secondary)
             }
         }
         .chartYScale(domain: planVolumeDomain)
@@ -726,14 +932,14 @@ struct AnalyticsView: View {
                     mode = option
                 } label: {
                     Text(option.rawValue)
-                        .font(.custom("Avenir Next", size: 14))
+                        .font(HomeTheme.font(14))
                         .fontWeight(mode == option ? .semibold : .regular)
-                        .foregroundStyle(mode == option ? Color.summitText : Color.summitTextSecondary)
+                        .foregroundStyle(mode == option ? Color.white : HomeTheme.secondary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
                         .background(
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(mode == option ? Color.summitCardElevated : Color.clear)
+                                .fill(mode == option ? HomeTheme.orange : Color.clear)
                         )
                 }
                 .buttonStyle(.plain)
@@ -742,13 +948,12 @@ struct AnalyticsView: View {
         .padding(6)
         .background(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.summitCard)
+                .fill(HomeTheme.surface)
                 .overlay(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(Color.summitOrange.opacity(0.12), lineWidth: 1)
+                        .stroke(HomeTheme.orange.opacity(0.12), lineWidth: 1)
                 )
         )
-        .padding(.horizontal, 16)
     }
 
     private func exercisePickerRow(_ definition: ExerciseDefinition, pinned: Bool) -> some View {
@@ -759,24 +964,24 @@ struct AnalyticsView: View {
             HStack(spacing: 12) {
                 if pinned {
                     Image(systemName: "pin.fill")
-                        .foregroundStyle(Color.summitOrange)
+                        .foregroundStyle(HomeTheme.orange)
                 }
                 Text(definition.name)
-                    .font(.custom("Avenir Next", size: 15))
-                    .foregroundStyle(Color.summitText)
+                    .font(HomeTheme.font(15))
+                    .foregroundStyle(HomeTheme.ink)
                 Spacer()
                 if selectedExerciseId == definition.id {
                     Image(systemName: "checkmark")
-                        .foregroundStyle(Color.summitOrange)
+                        .foregroundStyle(HomeTheme.orange)
                 }
             }
             .padding(14)
             .background(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Color.summitCard)
+                    .fill(HomeTheme.surface)
                     .overlay(
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .stroke(Color.summitOrange.opacity(0.12), lineWidth: 1)
+                            .stroke(HomeTheme.orange.opacity(0.12), lineWidth: 1)
                     )
             )
         }
@@ -785,37 +990,19 @@ struct AnalyticsView: View {
         .listRowSeparator(.hidden)
     }
 
-    private var analyticsBackground: some View {
-        ZStack {
-            LinearGradient(
-                colors: [
-                    Color.summitBackground,
-                    Color(hex: "#111114")
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-
-            Circle()
-                .fill(Color.summitOrange.opacity(0.12))
-                .frame(width: 260, height: 260)
-                .blur(radius: 70)
-                .offset(x: 150, y: -160)
-        }
-        .ignoresSafeArea()
-    }
+    private var analyticsBackground: some View { HomeCanvas() }
 
     private func sectionHeader(title: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title.uppercased())
-                .font(.custom("Avenir Next", size: 12))
+                .font(HomeTheme.font(12))
                 .fontWeight(.semibold)
-                .foregroundStyle(Color.summitTextSecondary)
+                .foregroundStyle(HomeTheme.secondary)
 
             Rectangle()
                 .fill(
                     LinearGradient(
-                        colors: [Color.summitOrange, Color.summitOrange.opacity(0.3)],
+                        colors: [HomeTheme.orange, HomeTheme.orange.opacity(0.3)],
                         startPoint: .leading,
                         endPoint: .trailing
                     )
@@ -827,58 +1014,49 @@ struct AnalyticsView: View {
     }
 
     private func infoCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        content()
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(Color.summitCard)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .stroke(Color.summitOrange.opacity(0.12), lineWidth: 1)
-                    )
-            )
+        content().padding(16).frame(maxWidth: .infinity, alignment: .leading).homeRaisedSurface()
     }
 
     private func lockedAnalyticsCard(title: String, message: String, actionTitle: String) -> some View {
         VStack(spacing: 12) {
             ZStack {
                 Circle()
-                    .fill(Color.summitOrange.opacity(0.12))
+                    .fill(HomeTheme.orange.opacity(0.12))
                     .frame(width: 48, height: 48)
                 Image(systemName: "lock.fill")
-                    .foregroundStyle(Color.summitOrange)
+                    .foregroundStyle(HomeTheme.orange)
             }
 
             Text(title)
-                .font(.custom("Avenir Next", size: 18))
+                .font(HomeTheme.font(18))
                 .fontWeight(.semibold)
-                .foregroundStyle(Color.summitText)
+                .foregroundStyle(HomeTheme.ink)
 
             Text(message)
-                .font(.custom("Avenir Next", size: 13))
-                .foregroundStyle(Color.summitTextSecondary)
+                .font(HomeTheme.font(13))
+                .foregroundStyle(HomeTheme.secondary)
                 .multilineTextAlignment(.center)
 
             Button(actionTitle) {
-                Task { await purchaseManager.purchase() }
+                Task { purchaseNotice = await purchaseManager.purchase() }
             }
-            .font(.custom("Avenir Next", size: 14))
+            .font(HomeTheme.font(14))
             .fontWeight(.semibold)
-            .foregroundStyle(Color.summitBackground)
+            .foregroundStyle(HomeTheme.canvas)
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color.summitOrange)
+                    .fill(HomeTheme.orange)
             )
             .buttonStyle(.plain)
-
+            .disabled(purchaseManager.isProcessing)
             Button("Restore Purchase") {
-                Task { await purchaseManager.restorePurchases() }
+                Task { purchaseNotice = await purchaseManager.restorePurchases() }
             }
-            .font(.custom("Avenir Next", size: 12))
-            .foregroundStyle(Color.summitTextTertiary)
+            .font(HomeTheme.font(12))
+            .foregroundStyle(HomeTheme.secondary)
+            .disabled(purchaseManager.isProcessing)
         }
         .frame(maxWidth: .infinity)
     }
@@ -887,10 +1065,10 @@ struct AnalyticsView: View {
         VStack(spacing: 10) {
             Image(systemName: "lock.fill")
                 .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(Color.summitTextTertiary)
+                .foregroundStyle(HomeTheme.secondary)
             Text(message)
-                .font(.custom("Avenir Next", size: 13))
-                .foregroundStyle(Color.summitTextSecondary)
+                .font(HomeTheme.font(13))
+                .foregroundStyle(HomeTheme.secondary)
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
@@ -901,10 +1079,19 @@ struct AnalyticsView: View {
         guard let selectedExerciseId,
               let definition = definitions.first(where: { $0.id == selectedExerciseId }) else {
             exerciseSeries = []
+            bestRecentSet = nil
             return
         }
 
         let logs = DataHelpers.exerciseHistory(for: definition.name, in: modelContext)
+        let eligible = logs.filter { log in
+            guard let session = log.session, session.isCompleted,
+                  let reps = log.bestSet?.reps, reps > 0 else { return false }
+            return session.date >= period.start(now: snapshotNow, calendar: SummitClock.calendar) && session.date <= snapshotNow && log.estimatedOneRepMax.isFinite
+        }
+        if let best = eligible.max(by: { $0.estimatedOneRepMax < $1.estimatedOneRepMax }), let date = best.session?.date, let reps = best.bestSet?.reps {
+            bestRecentSet = (best.effectiveLoad, reps, date)
+        } else { bestRecentSet = nil }
         let points = logs.compactMap { log -> ExerciseMetricPoint? in
             guard let session = log.session, session.isCompleted else { return nil }
             return ExerciseMetricPoint(
@@ -912,7 +1099,7 @@ struct AnalyticsView: View {
                 oneRepMax: log.estimatedOneRepMax
             )
         }
-        exerciseSeries = points.sorted(by: { $0.date < $1.date })
+        exerciseSeries = points.filter { $0.date >= period.start(now: snapshotNow, calendar: SummitClock.calendar) && $0.date <= snapshotNow }.sorted(by: { $0.date < $1.date })
     }
 
     private func reloadPlanSeries() {
@@ -922,74 +1109,8 @@ struct AnalyticsView: View {
             return
         }
 
-        let sessions = DataHelpers.completedSessions(for: plan, in: modelContext)
-            .sorted(by: { $0.date < $1.date })
-        let phases = DataHelpers.phases(for: plan, in: modelContext)
-        var phasesById: [UUID: PlanPhase] = [:]
-        for phase in phases {
-            phasesById[phase.id] = phase
-        }
-
-        var points: [PlanMetricPoint] = []
-        var currentPhaseKey: String?
-        var expectedWorkoutIds: Set<UUID> = []
-        var cycleSessionsByWorkout: [UUID: WorkoutSession] = [:]
-
-        func workoutIdsForPhaseKey(_ phaseKey: String?) -> Set<UUID> {
-            if let phaseKey, let phaseId = UUID(uuidString: phaseKey),
-               let phase = phasesById[phaseId] {
-                let workouts = DataHelpers.workouts(for: plan, in: modelContext, phase: phase)
-                return Set(workouts.map(\.id))
-            }
-            let workouts = DataHelpers.workouts(for: plan, in: modelContext, phase: nil)
-            return Set(workouts.map(\.id))
-        }
-
-        func closeCycleIfComplete() {
-            guard !expectedWorkoutIds.isEmpty,
-                  cycleSessionsByWorkout.count == expectedWorkoutIds.count else { return }
-
-            let cycleSessions = expectedWorkoutIds.compactMap { cycleSessionsByWorkout[$0] }
-            let strengthScore = cycleSessions.reduce(0.0) { total, session in
-                let logs = DataHelpers.logs(for: session, in: modelContext)
-                return total + logs.reduce(0.0) { partial, log in
-                    partial + log.estimatedOneRepMax
-                }
-            }
-            let volume = cycleSessions.reduce(0.0) { total, session in
-                let logs = DataHelpers.logs(for: session, in: modelContext)
-                return total + logs.reduce(0.0) { partial, log in
-                    partial + (log.effectiveLoad * Double(log.reps.reduce(0, +)))
-                }
-            }
-            let cycleDate = cycleSessions.map(\.date).max() ?? Date()
-            points.append(PlanMetricPoint(date: cycleDate, volume: volume, strengthScore: strengthScore))
-            cycleSessionsByWorkout.removeAll()
-        }
-
-        for session in sessions {
-            let phaseKey = session.phaseId?.uuidString
-            if expectedWorkoutIds.isEmpty {
-                currentPhaseKey = phaseKey
-                expectedWorkoutIds = workoutIdsForPhaseKey(phaseKey)
-            } else if currentPhaseKey != phaseKey {
-                // Phase changed: close only if complete, otherwise discard in-progress cycle.
-                closeCycleIfComplete()
-                cycleSessionsByWorkout.removeAll()
-                currentPhaseKey = phaseKey
-                expectedWorkoutIds = workoutIdsForPhaseKey(phaseKey)
-            }
-
-            guard !expectedWorkoutIds.isEmpty else { continue }
-            guard expectedWorkoutIds.contains(session.workoutTemplateId) else { continue }
-
-            // If a workout repeats before the cycle completes, use the latest session.
-            cycleSessionsByWorkout[session.workoutTemplateId] = session
-
-            closeCycleIfComplete()
-        }
-
-        planSeries = points.sorted(by: { $0.date < $1.date })
+        planSeries = AnalyticsDataSource.cycles(for: plan, in: modelContext)
+            .filter { $0.date >= period.start(now: snapshotNow, calendar: SummitClock.calendar) && $0.date <= snapshotNow }
     }
 
     private func nearestExercisePoint(to date: Date) -> ExerciseMetricPoint? {
@@ -1038,18 +1159,139 @@ struct AnalyticsView: View {
     }
 }
 
+private struct AnalyticsMascotSummary: View {
+    let state: AnalyticsMascotState
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var assetName: String {
+        switch state {
+        case .resting: "MascotResting"
+        case .walking: "MascotWalking"
+        case .running: "MascotRunning"
+        case .winning: "MascotWinning"
+        }
+    }
+
+    private var title: String {
+        switch state {
+        case .resting: "A quieter stretch"
+        case .walking: "Holding steady"
+        case .running: "Good momentum"
+        case .winning: "Strong stretch"
+        }
+    }
+
+    private var detail: String {
+        switch state {
+        case .resting: "Less activity is recorded for this period."
+        case .walking: "Your recent training is broadly steady."
+        case .running: "Recent training is moving in a positive direction."
+        case .winning: "Recent records and upward trends stand out."
+        }
+    }
+
+    private var glowColors: (bloom: Color, inner: Color, middle: Color, outer: Color, ground: Color) {
+        switch state {
+        case .resting:
+            (
+                Color(hex: "#AAB5DC").opacity(0.18),
+                Color(hex: "#919ED0").opacity(0.54),
+                Color(hex: "#C7CDE8").opacity(0.4),
+                Color(hex: "#EEF0F8").opacity(0.17),
+                Color(hex: "#7884B3").opacity(0.21)
+            )
+        case .walking:
+            (
+                Color(hex: "#EFC27D").opacity(0.18),
+                Color(hex: "#EDB766").opacity(0.56),
+                Color(hex: "#F5D19A").opacity(0.42),
+                Color(hex: "#F9EBDD").opacity(0.17),
+                Color(hex: "#C6934F").opacity(0.22)
+            )
+        case .running:
+            (
+                Color(hex: "#78B5E7").opacity(0.2),
+                Color(hex: "#4D9FDB").opacity(0.58),
+                Color(hex: "#A2CCEE").opacity(0.42),
+                Color(hex: "#E3F0FA").opacity(0.17),
+                Color(hex: "#397FB7").opacity(0.22)
+            )
+        case .winning:
+            (
+                Color(hex: "#75C992").opacity(0.2),
+                Color(hex: "#68C98B").opacity(0.62),
+                Color(hex: "#A8DEB9").opacity(0.44),
+                Color(hex: "#E7F5EB").opacity(0.18),
+                Color(hex: "#559E6D").opacity(0.24)
+            )
+        }
+    }
+
+    var body: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 8))
+        layout {
+            ZStack {
+                Ellipse()
+                    .fill(glowColors.bloom)
+                    .frame(width: 186, height: 140)
+                    .blur(radius: 20)
+                    .offset(x: -4, y: -1)
+
+                Ellipse()
+                    .fill(
+                        RadialGradient(
+                            colors: [glowColors.inner, glowColors.middle, glowColors.outer, Color.clear],
+                            center: UnitPoint(x: 0.47, y: 0.42),
+                            startRadius: 4,
+                            endRadius: 96
+                        )
+                    )
+                    .frame(width: 194, height: 154)
+                    .offset(x: -3, y: -2)
+
+                Ellipse()
+                    .fill(glowColors.ground)
+                    .frame(width: 114, height: 24)
+                    .blur(radius: 7)
+                    .offset(x: -4, y: 56)
+
+                Image(assetName)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 148, height: 138)
+                    .accessibilityHidden(true)
+            }
+            .frame(width: 158, height: 142)
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text("RECENT FORM")
+                    .font(HomeTheme.font(10, weight: "DemiBold", relativeTo: .caption2))
+                    .foregroundStyle(HomeTheme.link)
+                Text(title)
+                    .font(HomeTheme.font(22, weight: "DemiBold", relativeTo: .title2))
+                    .foregroundStyle(HomeTheme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(detail)
+                    .font(HomeTheme.font(13, relativeTo: .body))
+                    .foregroundStyle(HomeTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Recent form: \(title). \(detail)")
+    }
+}
+
 private struct ExerciseMetricPoint: Identifiable {
     let id = UUID()
     let date: Date
     let oneRepMax: Double
 }
 
-private struct PlanMetricPoint: Identifiable {
-    let id = UUID()
-    let date: Date
-    let volume: Double
-    let strengthScore: Double
-}
 
 #Preview {
     NavigationStack {
