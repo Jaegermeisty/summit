@@ -65,7 +65,20 @@ func rows<T>(_ values: [T], _ map: (T) -> [String: Any]) -> [[String: Any]] {
         let logs = try context.fetch(FetchDescriptor<ExerciseLog>())
         let bodyweights = try context.fetch(FetchDescriptor<BodyWeightLog>())
         #if AUDIT_CURRENT
+        for exercise in exercises {
+            precondition(exercise.usesBodyweightOverride == nil && exercise.bodyweightFactorOverride == nil && exercise.bodyweightKgOverride == nil, "Legacy bodyweight overrides must remain absent")
+            precondition(exercise.trackingType == .reps && exercise.weightBasis == .total, "Legacy templates must retain reps/total")
+            precondition(exercise.targetDistanceMeters == nil && exercise.targetDurationSeconds == nil, "Do not invent legacy targets")
+        }
+        for log in logs {
+            precondition(log.sessionEntryId == nil && log.retainedForHistory == nil, "Legacy log metadata must remain absent")
+            precondition(log.trackingType == .reps && log.weightBasis == .total, "Legacy history must retain reps/total")
+            #if AUDIT_LEGACY_TRACKING
+            precondition(log.distancesData == nil && log.durationsData == nil, "Legacy measurement data must remain absent")
+            #endif
+        }
         for session in sessions {
+            precondition(session.originalWorkoutData == nil && session.currentWorkoutData == nil, "Historical sessions must not acquire drafts")
             precondition(session.timingStartedAt == nil && session.durationOverrideSeconds == nil && session.timingStatus == nil, "Legacy timing must stay unknown")
             precondition(session.timingStart == session.date, "Legacy timing fallback changed")
         }
@@ -104,6 +117,8 @@ def main():
         directory = Path(temporary)
         store = directory / "default.store"
         snapshots = []
+        baseline_has_tracking = "trackingTypeRaw" in run("git", "-C", str(root), "show", f"{revision}:summit/Models/ExerciseLog.swift")
+        baseline_has_editing = "originalWorkoutData" in run("git", "-C", str(root), "show", f"{revision}:summit/Models/WorkoutSession.swift")
         for name, current in [("legacy", False), ("current", True)]:
             sources = directory / name
             sources.mkdir()
@@ -111,6 +126,11 @@ def main():
                 relative = f"summit/Models/{model}.swift"
                 content = (root / relative).read_text() if current else run("git", "-C", str(root), "show", f"{revision}:{relative}")
                 (sources / f"{model}.swift").write_text(content)
+            needs_tracking = current or baseline_has_tracking
+            for support in ["WeightUnit"] + (["ExerciseTracking"] if needs_tracking else []) + (["ExerciseSetupDraft", "SessionWorkoutDraft"] if current or baseline_has_editing else []):
+                relative = f"summit/Models/{support}.swift"
+                content = (root / relative).read_text() if current or support == "WeightUnit" else run("git", "-C", str(root), "show", f"{revision}:{relative}")
+                (sources / f"{support}.swift").write_text(content)
             (sources / "StoreAudit.swift").write_text(HARNESS)
             binary = directory / f"{name}-audit"
             command = ["xcrun", "swiftc", "-sdk", sdk, "-module-name", "summit", "-swift-version", "5", "-parse-as-library", "-O", "-module-cache-path", str(directory / "module-cache")]
@@ -118,6 +138,8 @@ def main():
                 command += ["-target", "arm64-apple-ios26.0-simulator"]
             if current:
                 command += ["-D", "AUDIT_CURRENT"]
+                if not baseline_has_tracking:
+                    command += ["-D", "AUDIT_LEGACY_TRACKING"]
             subprocess.run(command + [str(p) for p in sorted(sources.glob("*.swift"))] + ["-o", str(binary)], check=True)
             snapshots.append(execute(binary, store, "read" if current else "create"))
             if current:

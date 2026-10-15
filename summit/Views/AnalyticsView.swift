@@ -43,6 +43,11 @@ struct AnalyticsView: View {
     @State private var selectedPlanId: UUID?
     @AppStorage("pinnedExerciseIds") private var pinnedExerciseIdsData: Data = Data()
 
+    @State private var trackingType: ExerciseTrackingType = .reps
+    @State private var availableTrackingTypes: [ExerciseTrackingType] = [.reps]
+    @State private var measuredSamples: [MeasuredExerciseSample] = []
+    @State private var selectedLoad: Double?
+    @State private var selectedMeasuredDate: Date?
     @State private var bestRecentSet: (load: Double, reps: Int, date: Date)?
     @State private var exerciseSeries: [ExerciseMetricPoint] = []
     @State private var planSeries: [PlanMetricPoint] = []
@@ -70,7 +75,7 @@ struct AnalyticsView: View {
             reloadOverview()
             if selectedExerciseId == nil {
                 #if SUMMIT_SCREENSHOTS
-                selectedExerciseId = definitions.first { $0.name == "Bench Press" }?.id
+                selectedExerciseId = definitions.first { $0.name == "Bench Press" }?.id ?? definitions.first?.id
                 #else
                 selectedExerciseId = definitions.first?.id
                 #endif
@@ -84,6 +89,7 @@ struct AnalyticsView: View {
         }
         .onChange(of: period) { _, _ in
             selectedExercisePoint = nil
+            selectedMeasuredDate = nil
             selectedPlanStrengthPoint = nil
             selectedPlanVolumePoint = nil
             reloadExerciseSeries()
@@ -102,7 +108,12 @@ struct AnalyticsView: View {
             }
         }
         .onChange(of: selectedExerciseId) { _, _ in
-            reloadExerciseSeries()
+            trackingType = .reps
+            reloadExerciseSeries(resetLoad: true)
+        }
+        .onChange(of: trackingType) { _, _ in
+            selectedMeasuredDate = nil
+            reloadExerciseSeries(resetLoad: true)
         }
         .onChange(of: selectedPlanId) { _, _ in
             reloadPlanSeries()
@@ -339,12 +350,22 @@ struct AnalyticsView: View {
                 }
             }
             .padding(.horizontal, 16)
+            if availableTrackingTypes.count > 1 {
+                Picker("Tracking type", selection: $trackingType) {
+                    ForEach(availableTrackingTypes) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16)
+            }
 
             if !purchaseManager.isPro {
                 infoCard {
                     lockedChartPlaceholder(message: "Unlock Pro to view exercise analytics.")
                 }
                 .padding(.horizontal, 16)
+            } else if trackingType != .reps {
+                measuredExerciseSection
+                    .padding(.horizontal, 16)
             } else if exerciseSeries.isEmpty {
                 infoCard {
                     ContentUnavailableView {
@@ -461,10 +482,91 @@ struct AnalyticsView: View {
         .alert("Exercise Progress", isPresented: $showingExerciseInfo) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Each point is one completed exercise log, not a daily average. Estimated 1RM = effective load × (1 + best reps/30). Bodyweight effective load = max(0, bodyweight + external weight) × factor. Historical zero-rep logs retain the original load fallback in this detailed chart; the insight layer excludes them.")
+            Text("Each point is one completed exercise log, not a daily average. Estimated 1RM = effective load × (1 + best reps/30). Bodyweight effective load = max(0, bodyweight + external weight) × factor. Historical zero-rep logs retain the original load fallback in this detailed chart; the insight layer excludes them. Distance/time charts show the longest recorded set at the selected weight and period totals. All weights can mix different loads; these measurements are excluded from lifting volume and strength estimates.")
         }
         .sheet(isPresented: $showingExercisePicker) {
             exercisePickerSheet(pinnedIds: pinnedIds)
+        }
+    }
+
+    private var filteredMeasuredSamples: [MeasuredExerciseSample] {
+        MeasuredExerciseSample.matching(measuredSamples, type: trackingType, load: selectedLoad,
+                                       from: period.start(now: snapshotNow, calendar: SummitClock.calendar), through: snapshotNow)
+    }
+
+    private var measuredExerciseSection: some View {
+        let samples = filteredMeasuredSamples
+        let loads = Set(measuredSamples.filter { $0.type == trackingType && $0.date <= snapshotNow }.map(\.totalKg)).sorted()
+        let selected = selectedMeasuredDate.flatMap { date in samples.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) } }
+        return infoCard {
+            VStack(alignment: .leading, spacing: 16) {
+                Menu {
+                    Button("All weights") { selectedLoad = nil; selectedMeasuredDate = nil }
+                    ForEach(loads, id: \.self) { load in
+                        Button("\(weightUnit.format(load)) \(weightUnit.symbol) total") { selectedLoad = load; selectedMeasuredDate = nil }
+                    }
+                } label: {
+                    Label(selectedLoad.map { "\(weightUnit.format($0)) \(weightUnit.symbol) total" } ?? "All weights", systemImage: "line.3.horizontal.decrease")
+                        .font(HomeTheme.font(14, weight: "Medium"))
+                        .padding(12).background(HomeTheme.quietSurface, in: RoundedRectangle(cornerRadius: 12))
+                }
+                .accessibilityLabel("Weight filter")
+                if samples.isEmpty {
+                    ContentUnavailableView("No \(trackingType.title) Data", systemImage: trackingType.symbol,
+                                           description: Text("Record a set at this weight, choose All weights, or try a longer period."))
+                } else {
+                    Text(trackingType == .distance ? "Longest distance per set" : "Longest timed set")
+                        .font(HomeTheme.font(19, weight: "DemiBold", relativeTo: .title3))
+                    Text("Total \(trackingType == .distance ? "distance" : "time"): " + trackingType.formatted(samples.reduce(0) { $0 + $1.total }))
+                        .font(HomeTheme.font(15, weight: "Medium"))
+                    Text(selectedLoad == nil ? "All weights · loads can differ between points" : "Sets at the selected total load · " + period.caption)
+                        .font(HomeTheme.font(12)).foregroundStyle(HomeTheme.secondary)
+                    Chart(samples) { sample in
+                        LineMark(x: .value("Date", sample.date), y: .value(trackingType.title, sample.longest))
+                            .foregroundStyle(HomeTheme.orange)
+                        PointMark(x: .value("Date", sample.date), y: .value(trackingType.title, sample.longest))
+                            .foregroundStyle(HomeTheme.orange)
+                            .accessibilityLabel(sample.date.formatted(date: .abbreviated, time: .omitted))
+                            .accessibilityValue(trackingType.formatted(sample.longest) + ", " + sample.basis.label(totalKg: sample.totalKg, unit: weightUnit))
+                        if let selected, selected.id == sample.id {
+                            RuleMark(x: .value("Date", sample.date)).foregroundStyle(HomeTheme.orange.opacity(0.3))
+                                .annotation(position: .top, alignment: .leading) {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(sample.date, format: .dateTime.month().day())
+                                        Text(trackingType.formatted(sample.longest))
+                                        Text(sample.basis.label(totalKg: sample.totalKg, unit: weightUnit))
+                                    }
+                                    .font(HomeTheme.font(12)).padding(8)
+                                    .background(HomeTheme.quietSurface, in: RoundedRectangle(cornerRadius: 8))
+                                }
+                        }
+                    }
+                    .chartXSelection(value: $selectedMeasuredDate)
+                    .chartXAxis {
+                        AxisMarks(values: .automatic(desiredCount: 3)) { value in
+                            AxisGridLine()
+                            AxisValueLabel(anchor: .topTrailing) {
+                                if let date = value.as(Date.self) {
+                                    Text(date, format: .dateTime.month().day()).fixedSize()
+                                }
+                            }
+                        }
+                    }
+                    .chartYAxis {
+                        AxisMarks(position: .leading) { value in
+                            AxisGridLine()
+                            AxisValueLabel {
+                                if let number = value.as(Double.self) { Text(trackingType.formatted(number)) }
+                            }
+                        }
+                    }
+                    .chartYScale(domain: 0...max(1, (samples.map(\.longest).max() ?? 0) * 1.1))
+                    .frame(height: 240)
+                    Text("Each point is the longest set in one completed exercise log. These sets count towards workout activity; they do not contribute to estimated 1RM or lifting volume.")
+                        .font(HomeTheme.font(12)).foregroundStyle(HomeTheme.secondary)
+                }
+            }
+            .foregroundStyle(HomeTheme.ink)
         }
     }
 
@@ -548,7 +650,7 @@ struct AnalyticsView: View {
                         Label("No Plan Data", systemImage: "chart.bar.xaxis")
                             .foregroundStyle(HomeTheme.ink)
                     } description: {
-                        Text("No full cycles in this period. A cycle needs every workout in the current plan/phase. Try All to see older cycles.")
+                        Text("No rep-based full cycles in this period. A cycle needs every workout in the current plan/phase. Distance and time are shown in exercise analytics, not lifting metrics. Try All to see older cycles.")
                             .foregroundStyle(HomeTheme.secondary)
                     }
                 }
@@ -605,12 +707,12 @@ struct AnalyticsView: View {
         .alert("Plan Strength Score", isPresented: $showingPlanStrengthInfo) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("One point per full plan cycle. For each workout in the cycle, we take each exercise’s best set and estimate 1RM (weight × (1 + reps/30)). The score is the sum of those estimates across the cycle. Big lifts naturally contribute more.")
+            Text("One point per full plan cycle. For each workout in the cycle, we take each exercise’s best set and estimate 1RM (weight × (1 + reps/30)). Only rep exercises contribute; distance and time are excluded. The score is the sum of those estimates across the cycle. Big lifts naturally contribute more.")
         }
         .alert("Plan Volume", isPresented: $showingPlanVolumeInfo) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("One point per full plan cycle. Total volume is the sum of effective load × reps across all sets and exercises in that cycle, shown in kg·reps or lb·reps. Bodyweight logs retain their recorded bodyweight factor. Cycles use current template membership.")
+            Text("One point per full plan cycle. Total volume is the sum of effective load × reps across all sets and exercises in that cycle, shown in kg·reps or lb·reps. Only rep exercises contribute; distance and time are excluded. Bodyweight logs retain their recorded bodyweight factor. Cycles use current template membership.")
         }
     }
 
@@ -1075,7 +1177,7 @@ struct AnalyticsView: View {
         .padding(.vertical, 18)
     }
 
-    private func reloadExerciseSeries() {
+    private func reloadExerciseSeries(resetLoad: Bool = false) {
         guard let selectedExerciseId,
               let definition = definitions.first(where: { $0.id == selectedExerciseId }) else {
             exerciseSeries = []
@@ -1083,7 +1185,17 @@ struct AnalyticsView: View {
             return
         }
 
-        let logs = DataHelpers.exerciseHistory(for: definition.name, in: modelContext)
+        let allLogs = DataHelpers.exerciseHistory(for: definition.name, in: modelContext)
+        let templates = (try? modelContext.fetch(FetchDescriptor<Exercise>())) ?? []
+        let types = Set(allLogs.map(\.trackingType) + templates.filter { $0.normalizedName == definition.normalizedName }.map(\.trackingType))
+        availableTrackingTypes = ExerciseTrackingType.allCases.filter { types.contains($0) }
+        if availableTrackingTypes.isEmpty { availableTrackingTypes = [.reps] }
+        if !availableTrackingTypes.contains(trackingType) { trackingType = availableTrackingTypes[0] }
+        measuredSamples = allLogs.compactMap(MeasuredExerciseSample.init)
+        if resetLoad || (selectedLoad != nil && !measuredSamples.contains(where: { $0.type == trackingType && $0.totalKg == selectedLoad })) {
+            selectedLoad = measuredSamples.filter { $0.type == trackingType && $0.date <= snapshotNow }.max(by: { $0.date < $1.date })?.totalKg
+        }
+        let logs = allLogs.filter { $0.eligibleForDetailedStrength }
         let eligible = logs.filter { log in
             guard let session = log.session, session.isCompleted,
                   let reps = log.bestSet?.reps, reps > 0 else { return false }

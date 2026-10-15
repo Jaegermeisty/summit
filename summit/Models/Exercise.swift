@@ -20,6 +20,36 @@ final class Exercise {
     var notes: String? // Persistent notes like "rest-pause on last set"
     var orderIndex: Int // For ordering exercises within a workout
 
+    // Optional additions preserve legacy stores: absent values mean reps/total.
+    var usesBodyweightOverride: Bool?
+    var bodyweightFactorOverride: Double?
+    var bodyweightKgOverride: Double?
+    var usesBodyweight: Bool { trackingType == .reps && (usesBodyweightOverride ?? definition.usesBodyweight) }
+    var bodyweightFactor: Double { bodyweightFactorOverride ?? definition.bodyweightFactor }
+    var bodyweightKg: Double { bodyweightKgOverride ?? definition.lastBodyweightKg }
+
+    var trackingTypeRaw: String?
+    var weightBasisRaw: String?
+    var targetDistanceMeters: Double?
+    var targetDurationSeconds: Int?
+
+    var trackingType: ExerciseTrackingType {
+        get { ExerciseTrackingType(rawValue: trackingTypeRaw ?? "") ?? .reps }
+        set { trackingTypeRaw = newValue.rawValue }
+    }
+    var weightBasis: ExerciseWeightBasis {
+        get { trackingType == .reps ? .total : (ExerciseWeightBasis(rawValue: weightBasisRaw ?? "") ?? .total) }
+        set { weightBasisRaw = newValue.rawValue }
+    }
+    var historyKey: String { normalizedName + "|" + trackingType.rawValue }
+    var targetSummary: String {
+        switch trackingType {
+        case .reps: return "\(targetRepsMin)-\(targetRepsMax) reps"
+        case .distance: return trackingType.formatted(targetDistanceMeters ?? 0)
+        case .time: return trackingType.formatted(Double(targetDurationSeconds ?? 0))
+        }
+    }
+
     var workoutId: UUID? // Plain UUID for queries (avoids relationship traversal in predicates)
     var workout: Workout?
 
@@ -33,7 +63,14 @@ final class Exercise {
         numberOfSets: Int,
         notes: String? = nil,
         orderIndex: Int = 0,
-        workout: Workout? = nil
+        workout: Workout? = nil,
+        trackingType: ExerciseTrackingType = .reps,
+        weightBasis: ExerciseWeightBasis = .total,
+        targetDistanceMeters: Double? = nil,
+        targetDurationSeconds: Int? = nil,
+        usesBodyweight: Bool? = nil,
+        bodyweightFactor: Double? = nil,
+        bodyweightKg: Double? = nil
     ) {
         self.id = id
         self.definition = definition
@@ -46,6 +83,13 @@ final class Exercise {
         self.orderIndex = orderIndex
         self.workoutId = workout?.id
         self.workout = workout
+        self.trackingTypeRaw = trackingType.rawValue
+        self.weightBasisRaw = weightBasis.rawValue
+        self.targetDistanceMeters = targetDistanceMeters
+        self.targetDurationSeconds = targetDurationSeconds
+        self.usesBodyweightOverride = usesBodyweight
+        self.bodyweightFactorOverride = bodyweightFactor
+        self.bodyweightKgOverride = bodyweightKg
     }
 
     var name: String {

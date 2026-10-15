@@ -11,7 +11,7 @@ struct HomeRecentProgress: View {
     private var snapshot: HomeProgressSnapshot {
         HomeProgressSnapshot(samples: sessions.map { session in
             .init(date: session.date, completedAt: session.completedAt, isCompleted: session.isCompleted,
-                  externalLoads: session.exerciseLogs.filter { $0.reps.contains(where: { $0 > 0 }) }.map(\.weight),
+                  externalLoads: session.exerciseLogs.filter { $0.trackingType == .reps && $0.hasRecordedSets }.map(\.weight),
                   timingStartedAt: session.timingStartedAt, durationOverrideSeconds: session.durationOverrideSeconds)
         }, now: SummitClock.now, calendar: SummitClock.calendar)
     }

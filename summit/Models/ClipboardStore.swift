@@ -47,4 +47,11 @@ struct ExerciseTemplate: Identifiable {
     let targetRepsMax: Int
     let numberOfSets: Int
     let notes: String?
+    var trackingType: ExerciseTrackingType = .reps
+    var weightBasis: ExerciseWeightBasis = .total
+    var targetDistanceMeters: Double? = nil
+    var targetDurationSeconds: Int? = nil
+    var usesBodyweight: Bool? = nil
+    var bodyweightFactor: Double? = nil
+    var bodyweightKg: Double? = nil
 }

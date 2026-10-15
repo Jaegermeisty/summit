@@ -22,6 +22,26 @@ final class WorkoutSession: Identifiable {
 
     var timingStart: Date { timingStartedAt ?? date }
 
+    var originalWorkoutData: Data?
+    var currentWorkoutData: Data?
+    var originalWorkout: SessionWorkoutDraft? {
+        get { originalWorkoutData.flatMap { try? JSONDecoder().decode(SessionWorkoutDraft.self, from: $0) } }
+        set { originalWorkoutData = newValue.flatMap { try? JSONEncoder().encode($0) } }
+    }
+    var currentWorkout: SessionWorkoutDraft? {
+        get { currentWorkoutData.flatMap { try? JSONDecoder().decode(SessionWorkoutDraft.self, from: $0) } }
+        set { currentWorkoutData = newValue.flatMap { try? JSONEncoder().encode($0) } }
+    }
+    var setupChanges: [String] {
+        guard let originalWorkout, let currentWorkout else { return [] }
+        return currentWorkout.changes(from: originalWorkout)
+    }
+    var hasSessionCustomization: Bool {
+        guard originalWorkoutData != nil || currentWorkoutData != nil else { return false }
+        guard originalWorkout != nil && currentWorkout != nil else { return true } // Keep damaged drafts recoverable.
+        return !setupChanges.isEmpty
+    }
+
     var workoutTemplateId: UUID // Reference to the Workout template used
     var workoutTemplateName: String // Store name for historical reference
     var workoutPlanId: UUID // Reference to the WorkoutPlan

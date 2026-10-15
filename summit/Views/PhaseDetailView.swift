@@ -34,7 +34,7 @@ struct PhaseDetailView: View {
     @State private var pendingMoveWorkouts: [Workout] = []
     @State private var editMode: EditMode = .inactive
 
-    var body: some View {
+    private var presentedContent: some View {
         ZStack {
             phaseBackground
             contentList
@@ -125,6 +125,10 @@ struct PhaseDetailView: View {
                 )
             }
         }
+    }
+
+    var body: some View {
+        presentedContent
         .confirmationDialog("Move Workout", isPresented: $showingMoveDialog, presenting: workoutToMove) { workout in
             ForEach(phases.filter { $0.id != phase.id }) { target in
                 Button("Move to \(target.name)") {
@@ -459,7 +463,14 @@ struct PhaseDetailView: View {
                         targetRepsMin: exercise.targetRepsMin,
                         targetRepsMax: exercise.targetRepsMax,
                         numberOfSets: exercise.numberOfSets,
-                        notes: exercise.notes
+                        notes: exercise.notes,
+                        trackingType: exercise.trackingType,
+                        weightBasis: exercise.weightBasis,
+                        targetDistanceMeters: exercise.targetDistanceMeters,
+                        targetDurationSeconds: exercise.targetDurationSeconds,
+                        usesBodyweight: exercise.usesBodyweight,
+                        bodyweightFactor: exercise.bodyweightFactor,
+                        bodyweightKg: exercise.bodyweightKg
                     )
                 }
             return WorkoutTemplate(name: workout.name, notes: workout.notes, exercises: exercises)
@@ -492,7 +503,14 @@ struct PhaseDetailView: View {
                     numberOfSets: exercise.numberOfSets,
                     notes: exercise.notes,
                     orderIndex: idx,
-                    workout: newWorkout
+                    workout: newWorkout,
+                    trackingType: exercise.trackingType,
+                    weightBasis: exercise.weightBasis,
+                    targetDistanceMeters: exercise.targetDistanceMeters,
+                    targetDurationSeconds: exercise.targetDurationSeconds,
+                    usesBodyweight: exercise.usesBodyweight,
+                    bodyweightFactor: exercise.bodyweightFactor,
+                    bodyweightKg: exercise.bodyweightKg
                 )
                 modelContext.insert(newExercise)
             }

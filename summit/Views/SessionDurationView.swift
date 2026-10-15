@@ -12,6 +12,9 @@ struct SessionDurationView: View {
     @State private var hours = "0"
     @State private var minutes = "0"
     @State private var showingSaveError = false
+    @State private var updateWorkout = false
+    @State private var saveError = ""
+    private var promotionBlockReason: String? { SessionWorkoutEditor.promotionBlockReason(for: session, in: modelContext) }
     @FocusState private var focusedField: TimeField?
 
     private enum TimeField: Hashable {
@@ -81,6 +84,22 @@ struct SessionDurationView: View {
                         .buttonStyle(.plain)
                     }
                 }
+                if !session.isCompleted, !session.setupChanges.isEmpty {
+                    WorkoutFormCard(title: "Use these changes next time?", helper: "Your recorded workout will be saved either way.") {
+                        ForEach(session.setupChanges, id: \.self) { change in
+                            Text(change).font(HomeTheme.font(15)).foregroundStyle(HomeTheme.ink)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        WorkoutFormDivider()
+                        finishChoice("Only this session", detail: "Keep your usual \(session.workoutTemplateName) workout", selected: !updateWorkout) { updateWorkout = false }
+                        finishChoice("Update \(session.workoutTemplateName)", detail: "Use these exercises and set counts next time.", selected: updateWorkout) { updateWorkout = true }
+                            .disabled(promotionBlockReason != nil)
+                            .opacity(promotionBlockReason == nil ? 1 : 0.5)
+                        if let promotionBlockReason {
+                            Text(promotionBlockReason).font(HomeTheme.font(14)).foregroundStyle(HomeTheme.secondary)
+                        }
+                    }
+                }
             }
             .toolbar {
                 ToolbarItemGroup(placement: .keyboard) {
@@ -91,7 +110,7 @@ struct SessionDurationView: View {
             .alert("Couldn't save workout", isPresented: $showingSaveError) {
                 Button("OK", role: .cancel) { }
             } message: {
-                Text("Your changes weren't saved. Please try again.")
+                Text(saveError)
             }
         }
         .environment(\.colorScheme, .light)
@@ -118,25 +137,33 @@ struct SessionDurationView: View {
         editing = true
     }
 
+    private func finishChoice(_ title: String, detail: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(selected ? HomeTheme.link : HomeTheme.secondary)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(title).font(HomeTheme.font(17, weight: "DemiBold")).foregroundStyle(HomeTheme.ink)
+                    Text(detail).font(HomeTheme.font(14)).foregroundStyle(HomeTheme.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(minHeight: 44).padding(.vertical, 6).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
     private func save() {
-        let previousDuration = session.durationOverrideSeconds
-        let previousCompleted = session.isCompleted
-        let previousEnd = session.completedAt
-        if editing {
-            guard let value = editedSeconds else { return }
-            session.durationOverrideSeconds = value
-        }
-        if !previousCompleted {
-            session.isCompleted = true
-            session.completedAt = endingAt
-        }
+        if editing && editedSeconds == nil { return }
+        let previouslyCompleted = session.isCompleted
         do {
-            try modelContext.save()
-            onSaved(!previousCompleted)
+            try SessionWorkoutEditor.finish(session, endingAt: endingAt,
+                                            duration: editing ? editedSeconds : session.durationOverrideSeconds,
+                                            updateWorkout: updateWorkout && !previouslyCompleted, in: modelContext)
+            onSaved(!previouslyCompleted)
         } catch {
-            session.durationOverrideSeconds = previousDuration
-            session.isCompleted = previousCompleted
-            session.completedAt = previousEnd
+            saveError = error.localizedDescription + " Your recorded results have been kept. Please try again."
             showingSaveError = true
         }
     }

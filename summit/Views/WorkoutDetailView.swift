@@ -385,7 +385,14 @@ struct WorkoutDetailView: View {
                 targetRepsMin: exercise.targetRepsMin,
                 targetRepsMax: exercise.targetRepsMax,
                 numberOfSets: exercise.numberOfSets,
-                notes: exercise.notes
+                notes: exercise.notes,
+                trackingType: exercise.trackingType,
+                weightBasis: exercise.weightBasis,
+                targetDistanceMeters: exercise.targetDistanceMeters,
+                targetDurationSeconds: exercise.targetDurationSeconds,
+                usesBodyweight: exercise.usesBodyweight,
+                bodyweightFactor: exercise.bodyweightFactor,
+                bodyweightKg: exercise.bodyweightKg
             )
         }
         clipboard.setExercises(templates)
@@ -405,7 +412,14 @@ struct WorkoutDetailView: View {
                     targetRepsMin: exercise.targetRepsMin,
                     targetRepsMax: exercise.targetRepsMax,
                     numberOfSets: exercise.numberOfSets,
-                    notes: exercise.notes
+                    notes: exercise.notes,
+                    trackingType: exercise.trackingType,
+                    weightBasis: exercise.weightBasis,
+                    targetDistanceMeters: exercise.targetDistanceMeters,
+                    targetDurationSeconds: exercise.targetDurationSeconds,
+                    usesBodyweight: exercise.usesBodyweight,
+                    bodyweightFactor: exercise.bodyweightFactor,
+                    bodyweightKg: exercise.bodyweightKg
                 )
             }
         clipboard.setExercises(templates)
@@ -425,7 +439,14 @@ struct WorkoutDetailView: View {
                 numberOfSets: template.numberOfSets,
                 notes: template.notes,
                 orderIndex: nextIndex,
-                workout: workout
+                workout: workout,
+                trackingType: template.trackingType,
+                weightBasis: template.weightBasis,
+                targetDistanceMeters: template.targetDistanceMeters,
+                targetDurationSeconds: template.targetDurationSeconds,
+                usesBodyweight: template.usesBodyweight,
+                bodyweightFactor: template.bodyweightFactor,
+                bodyweightKg: template.bodyweightKg
             )
             modelContext.insert(newExercise)
             nextIndex += 1
@@ -548,8 +569,8 @@ struct ExerciseRowView: View {
     }
 
     @ViewBuilder private var metricChips: some View {
-        infoChip(text: "\(weightUnit.format(exercise.targetWeight))\(weightUnit.symbol)", systemImage: "scalemass")
-        infoChip(text: "\(exercise.targetRepsMin)-\(exercise.targetRepsMax) reps", systemImage: "repeat")
+        infoChip(text: exercise.weightBasis == .perHand ? "\(weightUnit.format(exercise.targetWeight / 2)) \(weightUnit.symbol)/hand" : "\(weightUnit.format(exercise.targetWeight)) \(weightUnit.symbol)", systemImage: "scalemass")
+        infoChip(text: exercise.targetSummary, systemImage: exercise.trackingType.symbol)
         infoChip(text: "\(exercise.numberOfSets) sets", systemImage: "square.stack.3d.up")
     }
 

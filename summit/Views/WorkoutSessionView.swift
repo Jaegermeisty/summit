@@ -22,7 +22,6 @@ struct WorkoutSessionView: View {
 
     @Query private var logs: [ExerciseLog]
     @State private var lastLogsByDefinition: [String: ExerciseLog] = [:]
-    @State private var templatesByOrder: [Int: Exercise] = [:]
     @State private var showCompletionToast = false
     @State private var showingDurationReview = false
     @State private var reviewEnd = Date()
@@ -32,6 +31,18 @@ struct WorkoutSessionView: View {
     @State private var timingReviewedAt: Date?
     @State private var showingTimingSaveError = false
     @State private var showingEmptySessionAlert = false
+    @State private var editingExercise: EditingExercise?
+    @State private var sessionError: String?
+    @State private var discardFailed = false
+    private struct EditingExercise: Identifiable {
+        let id = UUID()
+        let log: ExerciseLog?
+        let name: String
+    }
+    private func setup(for log: ExerciseLog) -> ExerciseSetupDraft? {
+        guard !log.isRetained else { return nil }
+        return session.currentWorkout?.entries.first { $0.id == log.sessionEntryId }?.setup
+    }
 
     init(session: WorkoutSession, workout: Workout) {
         _session = Bindable(wrappedValue: session)
@@ -69,10 +80,14 @@ struct WorkoutSessionView: View {
                         ForEach(logs) { log in
                             ExerciseLogRowView(
                                 log: log,
-                                lastLog: lastLogsByDefinition[log.definition.normalizedName],
-                                repRange: templatesByOrder[log.orderIndex].map { "\($0.targetRepsMin)-\($0.targetRepsMax) reps" },
-                                exerciseNotes: templatesByOrder[log.orderIndex]?.notes,
-                                focusedInput: $focusedInput
+                                lastLog: lastLogsByDefinition[log.historyKey],
+                                repRange: setup(for: log)?.targetSummary,
+                                exerciseNotes: setup(for: log)?.notes ?? log.notes,
+                                focusedInput: $focusedInput,
+                                onReplace: session.isCompleted || log.isRetained ? nil : {
+                                    focusedInput = nil
+                                    editingExercise = EditingExercise(log: log, name: log.exerciseName)
+                                }
                             )
                             .frame(maxWidth: 980)
                             .frame(maxWidth: .infinity)
@@ -80,6 +95,20 @@ struct WorkoutSessionView: View {
                             .listRowSeparator(.hidden)
                             .listRowInsets(EdgeInsets(top: log.orderIndex == 0 ? 0 : 8, leading: 14, bottom: 8, trailing: 14))
                         }
+                    }
+                    if !session.isCompleted {
+                        Button {
+                            focusedInput = nil
+                            editingExercise = EditingExercise(log: nil, name: "")
+                        } label: {
+                            Label("Add exercise", systemImage: "plus.circle")
+                                .font(HomeTheme.font(17, weight: "DemiBold"))
+                                .frame(maxWidth: .infinity, minHeight: 52)
+                                .foregroundStyle(HomeTheme.link)
+                                .background(HomeTheme.peach, in: RoundedRectangle(cornerRadius: 14))
+                        }
+                        .buttonStyle(.plain)
+                        .listRowBackground(Color.clear).listRowSeparator(.hidden)
                     }
                 }
             }
@@ -123,7 +152,24 @@ struct WorkoutSessionView: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { dismiss() }
                 }
             }
+            .environment(\.dynamicTypeSize, dynamicTypeSize)
         }
+        .sheet(item: $editingExercise) { request in
+            ExerciseSetupForm(title: request.log == nil ? "Add exercise" : "Replace " + request.name,
+                              subtitle: session.workoutTemplateName,
+                              actionTitle: request.log == nil ? "Add exercise" : "Replace exercise",
+                              preservationMessage: request.log?.hasRecordedSets == true ? "Your recorded sets for \(request.name) will stay under Earlier in this session. The replacement starts with blank results." : nil,
+                              onCancel: { editingExercise = nil }) { setup in
+                try SessionWorkoutEditor.add(setup, to: session, replacing: request.log, in: modelContext)
+                editingExercise = nil
+                loadLastLogs()
+            }
+            .environment(\.dynamicTypeSize, dynamicTypeSize)
+        }
+        .alert("Couldn't update workout", isPresented: Binding(get: { sessionError != nil }, set: { if !$0 { sessionError = nil } })) {
+            Button("Try again") { if discardFailed { discardEmptySession() } else { initializeDraft() } }
+            Button("Cancel", role: .cancel) { sessionError = nil }
+        } message: { Text(sessionError ?? "Please try again.") }
         .alert("Check workout timing", isPresented: $showingTimingPrompt) {
             Button("Start timing now") { restartTiming() }
             Button("Keep original start", role: .cancel) { timingReviewedAt = .now }
@@ -136,24 +182,24 @@ struct WorkoutSessionView: View {
         } message: {
             Text("Your original start time and logged sets have been kept. Please try again.")
         }
-        .alert("No reps recorded", isPresented: $showingEmptySessionAlert) {
+        .alert("No sets recorded", isPresented: $showingEmptySessionAlert) {
             Button("Keep viewing", role: .cancel) { }
-            Button("Close workout") { dismiss() }
+            Button("Discard session", role: .destructive) { discardEmptySession() }
         } message: {
-            Text("Record a rep to start and save this workout.")
+            Text("Record a set to start and save this workout.")
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { reviewTimingIfNeeded() }
         }
         .onAppear {
+            initializeDraft()
             reviewTimingIfNeeded()
             loadLastLogs()
-            loadTemplates()
             animatedProgress = progressFraction
         }
         .onDisappear {
             // A sheet or the app becoming inactive is not leaving the workout.
-            guard scenePhase == .active, !showingDurationReview, !showCompletionToast else { return }
+            guard scenePhase == .active, !showingDurationReview, editingExercise == nil, !showCompletionToast else { return }
             do {
                 try DataHelpers.discardUnrecordedSession(session, in: modelContext)
             } catch {
@@ -175,7 +221,7 @@ struct WorkoutSessionView: View {
               let message = SessionTimingReview.message(
                 startedAt: session.timingStart, now: now,
                 isCompleted: session.isCompleted,
-                hasLoggedSets: session.exerciseLogs.contains { $0.reps.contains { $0 > 0 } }
+                hasLoggedSets: session.exerciseLogs.contains { $0.hasRecordedSets }
               ) else { return }
         timingPromptMessage = message
         showingTimingPrompt = true
@@ -194,21 +240,21 @@ struct WorkoutSessionView: View {
     }
 
     private var progressFraction: Double {
-        let totalSets = logs.reduce(0) { $0 + $1.reps.count }
+        let totalSets = logs.reduce(0) { $0 + $1.sessionPlannedSetCount }
         guard totalSets > 0 else { return 0 }
         let completedSets = logs.reduce(0) { count, log in
-            count + log.reps.filter { $0 > 0 }.count
+            count + log.recordedSetCount
         }
         return Double(completedSets) / Double(totalSets)
     }
 
-    private var hasRecordedReps: Bool {
-        logs.contains { $0.reps.contains { $0 > 0 } }
+    private var hasRecordedSets: Bool {
+        logs.contains { $0.hasRecordedSets }
     }
 
     private var sessionControlBar: some View {
-        let recorded = logs.reduce(0) { $0 + $1.reps.filter { $0 > 0 }.count }
-        let total = logs.reduce(0) { $0 + $1.reps.count }
+        let recorded = logs.reduce(0) { $0 + $1.recordedSetCount }
+        let total = logs.reduce(0) { $0 + $1.sessionPlannedSetCount }
         let compact = focusedInput != nil || dynamicTypeSize.isAccessibilitySize
         return VStack(alignment: .leading, spacing: 0) {
             HStack {
@@ -228,7 +274,7 @@ struct WorkoutSessionView: View {
 
                 Button {
                     focusedInput = nil
-                    guard session.isCompleted || hasRecordedReps else {
+                    guard session.isCompleted || hasRecordedSets else {
                         showingEmptySessionAlert = true
                         return
                     }
@@ -248,7 +294,7 @@ struct WorkoutSessionView: View {
 
             if !compact {
                 GeometryReader { geometry in
-                    let titleWidth = geometry.size.width * 0.31
+                    let titleWidth = max(0, geometry.size.width * 0.31)
                     let title = SessionTitleLayout.fit(
                         session.workoutTemplateName,
                         width: titleWidth - 4,
@@ -293,7 +339,7 @@ struct WorkoutSessionView: View {
                         .overlay(alignment: .leading) {
                             Capsule()
                                 .fill(HomeTheme.orange)
-                                .frame(width: geometry.size.width * animatedProgress)
+                                .frame(width: max(0, geometry.size.width * animatedProgress))
                         }
                 }
                 .frame(height: 7)
@@ -346,28 +392,27 @@ struct WorkoutSessionView: View {
         content().padding(20).frame(maxWidth: .infinity).homeRaisedSurface()
     }
 
-    private func loadLastLogs() {
-        guard let lastSession = DataHelpers.lastCompletedSession(for: workout, excluding: session.id, in: modelContext) else {
-            lastLogsByDefinition = [:]
-            return
-        }
+    private func discardEmptySession() {
+        do { try SessionWorkoutEditor.discard(session, in: modelContext); dismiss() }
+        catch { discardFailed = true; sessionError = error.localizedDescription }
+    }
 
-        let logs = DataHelpers.logs(for: lastSession, in: modelContext)
+    private func initializeDraft() {
+        discardFailed = false
+        do { try SessionWorkoutEditor.initialize(session, workout: workout, in: modelContext) }
+        catch { sessionError = error.localizedDescription }
+    }
+
+    private func loadLastLogs() {
+        let history = ((try? modelContext.fetch(FetchDescriptor<ExerciseLog>())) ?? [])
+            .filter { $0.session?.isCompleted == true && $0.sessionId != session.id && $0.hasRecordedSets }
+            .sorted { ($0.session?.date ?? .distantPast) < ($1.session?.date ?? .distantPast) }
         var mapping: [String: ExerciseLog] = [:]
-        for log in logs {
-            mapping[log.definition.normalizedName] = log
-        }
+        for log in history { mapping[log.historyKey] = log }
         lastLogsByDefinition = mapping
     }
 
-    private func loadTemplates() {
-        let exercises = DataHelpers.exercises(for: workout, in: modelContext)
-        var mapping: [Int: Exercise] = [:]
-        for exercise in exercises {
-            mapping[exercise.orderIndex] = exercise
-        }
-        templatesByOrder = mapping
-    }
+
 }
 
 private struct SessionTitleLayout {
@@ -480,13 +525,15 @@ struct ExerciseLogRowView: View {
     let lastLog: ExerciseLog?
     let repRange: String?
     let exerciseNotes: String?
+    let onReplace: (() -> Void)?
     var focusedInput: FocusState<SessionInput?>.Binding
     @State private var expanded: Bool
     @State private var showingExerciseHistory = false
     @State private var showingSetSaveError = false
 
-    init(log: ExerciseLog, lastLog: ExerciseLog?, repRange: String?, exerciseNotes: String?, focusedInput: FocusState<SessionInput?>.Binding) {
+    init(log: ExerciseLog, lastLog: ExerciseLog?, repRange: String?, exerciseNotes: String?, focusedInput: FocusState<SessionInput?>.Binding, onReplace: (() -> Void)? = nil) {
         self.log = log
+        self.onReplace = onReplace
         self.lastLog = lastLog
         self.repRange = repRange
         self.exerciseNotes = exerciseNotes
@@ -502,7 +549,12 @@ struct ExerciseLogRowView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
+            HStack(alignment: .top, spacing: 8) {
+                Button {
+                    focusedInput.wrappedValue = nil
+                    expanded.toggle()
+                } label: {
+                HStack(alignment: .top, spacing: 12) {
                 Text(String(format: "%02d", log.orderIndex + 1))
                     .font(HomeTheme.font(15, weight: "Medium"))
                     .monospacedDigit()
@@ -524,13 +576,29 @@ struct ExerciseLogRowView: View {
                     }
                 }
                 Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(log.exerciseName)
+                .accessibilityHint(expanded ? "Collapse exercise" : "Expand exercise")
+                if let onReplace {
+                    Button(action: onReplace) {
+                        Image(systemName: "arrow.left.arrow.right")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(HomeTheme.link)
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("Replace " + log.exerciseName)
+                }
                 if expanded {
                     Button {
                         focusedInput.wrappedValue = nil
                         showingExerciseHistory = true
                     } label: {
                         Group {
-                            if dynamicTypeSize.isAccessibilitySize {
+                            if dynamicTypeSize.isAccessibilitySize || onReplace != nil {
                                 Image(systemName: "chart.bar.fill")
                                     .font(.system(size: 20, weight: .semibold))
                                     .frame(width: 48, height: 48)
@@ -553,12 +621,22 @@ struct ExerciseLogRowView: View {
                 }
 
             }
-            .contentShape(Rectangle())
-            .onTapGesture {
-                focusedInput.wrappedValue = nil
-                expanded.toggle()
+            if log.isRetained {
+                if log.usesBodyweight {
+                    Text("Bodyweight · \(weightUnit.format(log.bodyweightKg)) \(weightUnit.symbol)")
+                        .font(HomeTheme.font(14)).foregroundStyle(HomeTheme.secondary)
+                }
+                Text("Earlier in this session")
+                    .font(HomeTheme.font(14, weight: "DemiBold"))
+                    .foregroundStyle(HomeTheme.secondary)
             }
-            .accessibilityAction(named: expanded ? "Collapse exercise" : "Expand exercise") { expanded.toggle() }
+            if let lastLog {
+                Text("Last time · " + previousPerformance(lastLog))
+                    .font(HomeTheme.font(14, relativeTo: .subheadline))
+                    .foregroundStyle(HomeTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("Last completed workout: " + previousPerformance(lastLog))
+            }
             if expanded {
                 if let exerciseNotes, !exerciseNotes.isEmpty {
                     Text(exerciseNotes)
@@ -572,30 +650,39 @@ struct ExerciseLogRowView: View {
                         .font(HomeTheme.font(14, relativeTo: .subheadline))
                         .foregroundStyle(HomeTheme.secondary)
                 }
+                if !log.isRetained {
                 VStack(spacing: 0) {
                     if log.usesBodyweight {
                         weightEntry("Bodyweight", binding: bodyweightBinding, field: .bodyweight(log.id))
                         HomeTheme.divider.opacity(0.5).frame(height: 0.5).padding(.horizontal, 14)
                     }
-                    weightEntry(log.usesBodyweight ? "External weight" : "Weight for all sets", binding: externalWeightBinding, field: .weight(log.id))
+                    weightEntry(log.usesBodyweight ? "External weight" : (log.weightBasis == .perHand ? "Weight per hand" : "Weight for all sets"), binding: externalWeightBinding, field: .weight(log.id))
                 }
                 .background(HomeTheme.peach.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
+                if log.weightBasis == .perHand {
+                    Text(log.weightBasis.label(totalKg: log.weight, unit: weightUnit))
+                        .font(HomeTheme.font(13)).foregroundStyle(HomeTheme.secondary)
+                }
 
+                }
                 VStack(spacing: 0) {
                     HStack {
                         Text("SET")
                         Spacer()
-                        Text("REPS")
-                            .frame(width: 96)
+                        Text(log.trackingType == .distance ? "METRES" : log.trackingType.title.uppercased())
+                            .frame(width: log.trackingType == .time ? 140 : 96)
                     }
                     .font(HomeTheme.font(10, weight: "DemiBold", relativeTo: .caption2))
                     .tracking(1.4)
                     .foregroundStyle(HomeTheme.secondary)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
-                    ForEach(log.reps.indices, id: \.self) { index in
-                        let recorded = log.reps[index] > 0
-                        HStack(spacing: 12) {
+                    ForEach(log.sessionVisibleIndices, id: \.self) { index in
+                        let recorded = log.setValues[index] > 0
+                        let setLayout = dynamicTypeSize.isAccessibilitySize
+                            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                            : AnyLayout(HStackLayout(spacing: 12))
+                        setLayout {
                             Image(systemName: recorded ? "checkmark.circle.fill" : "circle")
                                 .font(.system(size: 19, weight: .regular))
                                 .foregroundStyle(recorded ? SessionStyle.evergreen : HomeTheme.divider)
@@ -604,29 +691,21 @@ struct ExerciseLogRowView: View {
                                 Text("Set \(index + 1)")
                                     .font(HomeTheme.font(16, weight: "DemiBold"))
                                     .foregroundStyle(HomeTheme.ink)
-                                Text("\(weightUnit.format(log.weight)) \(weightUnit.symbol)")
+                                Text(log.weightBasis == .perHand ? "\(weightUnit.format(log.weight / 2)) \(weightUnit.symbol) per hand" : "\(weightUnit.format(log.weight)) \(weightUnit.symbol)")
                                     .font(HomeTheme.font(12, relativeTo: .caption))
                                     .foregroundStyle(HomeTheme.secondary)
-                                    .accessibilityLabel("Exercise-wide external weight, \(weightUnit.format(log.weight)) \(weightUnit.symbol)")
+                                    .accessibilityLabel("Exercise-wide external weight, " + log.weightBasis.label(totalKg: log.weight, unit: weightUnit))
                             }
                             Spacer(minLength: 4)
-                            TextField("—", text: bindingForRepText(index))
-                                .keyboardType(.numberPad)
-                                .multilineTextAlignment(.center)
-                                .font(HomeTheme.font(20, weight: "DemiBold", relativeTo: .title3))
-                                .monospacedDigit()
-                                .foregroundStyle(recorded ? SessionStyle.evergreen : HomeTheme.ink)
-                                .frame(width: dynamicTypeSize.isAccessibilitySize ? 110 : 96)
-                                .frame(minHeight: 44)
-                                .background(recorded ? SessionStyle.recordedTint : Color.white, in: RoundedRectangle(cornerRadius: 9))
-                                .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(focusedInput.wrappedValue == .reps(log.id, index) ? HomeTheme.link : SessionStyle.inputBoundary, lineWidth: focusedInput.wrappedValue == .reps(log.id, index) ? 2 : 1) }
-                                .focused(focusedInput, equals: .reps(log.id, index))
-                                .accessibilityLabel("\(log.exerciseName), set \(index + 1), reps")
-                                .accessibilityHint(recorded ? "Recorded. Edit reps to change this set." : "Enter reps to record this set.")
+                            if log.isRetained {
+                                Text(log.trackingType.formatted(log.setValues[index]))
+                                    .font(HomeTheme.font(20, weight: "DemiBold"))
+                                    .foregroundStyle(SessionStyle.evergreen)
+                            } else { setEntry(index: index, recorded: recorded) }
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 6)
-                        if index != log.reps.indices.last {
+                        if index != log.setCount - 1 {
                             HomeTheme.divider.opacity(0.45).frame(height: 0.5).padding(.horizontal, 16)
                         }
                     }
@@ -634,11 +713,10 @@ struct ExerciseLogRowView: View {
                 .padding(.bottom, 10)
                 .background(HomeTheme.surface, in: RoundedRectangle(cornerRadius: 14))
                 .shadow(color: Color(hex: "#9F7646").opacity(0.08), radius: 10, y: 5)
+                if !log.isRetained {
                 Button {
-                    let previous = log.reps
-                    log.reps = previous + [0]
-                    do { try modelContext.save() }
-                    catch { log.reps = previous; showingSetSaveError = true }
+                    do { try SessionWorkoutEditor.addSet(to: log, in: modelContext) }
+                    catch { showingSetSaveError = true }
                 } label: {
                     Label("Add Set", systemImage: "plus.circle")
                         .font(HomeTheme.font(16, weight: "DemiBold"))
@@ -648,6 +726,7 @@ struct ExerciseLogRowView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Add set to \(log.exerciseName)")
+                }
             }
         }
         .padding(16)
@@ -682,7 +761,7 @@ struct ExerciseLogRowView: View {
         } message: { Text("Please try again. Your existing sets are unchanged.") }
         .onChange(of: log.weight) { _, _ in persist() }
         .onChange(of: log.bodyweightKg) { _, _ in persist() }
-        .onChange(of: log.reps) { _, _ in persist() }
+        .onChange(of: log.setValues) { _, _ in persist() }
     }
 
     private func weightEntry(_ title: String, binding: Binding<Double>, field: SessionInput) -> some View {
@@ -716,59 +795,97 @@ struct ExerciseLogRowView: View {
     }
 
     private func previousPerformance(_ previous: ExerciseLog) -> String {
-        let weight: String
-        if previous.usesBodyweight {
-            weight = "BW \(weightUnit.format(previous.bodyweightKg)) \(weightUnit.symbol) · external \(weightUnit.format(previous.weight)) \(weightUnit.symbol)"
+        previous.performanceSummary(unit: weightUnit)
+    }
+
+    @ViewBuilder private func setEntry(index: Int, recorded: Bool) -> some View {
+        if log.trackingType == .time {
+            HStack(spacing: 8) {
+                durationEntry(index: index, minutes: true, recorded: recorded)
+                durationEntry(index: index, minutes: false, recorded: recorded)
+            }
+            .frame(width: dynamicTypeSize.isAccessibilitySize ? 220 : 140)
         } else {
-            weight = "\(weightUnit.format(previous.weight)) \(weightUnit.symbol)"
+            measurementEntry(text: bindingForSetText(index), field: log.trackingType == .reps ? .reps(log.id, index) : .distance(log.id, index),
+                             label: "\(log.exerciseName), set \(index + 1), \(log.trackingType == .distance ? "distance in metres" : "reps")", recorded: recorded)
+                .frame(width: dynamicTypeSize.isAccessibilitySize ? 110 : 96)
         }
-        return weight + " · " + repsSummary(previous.reps)
     }
 
-    private func bindingForRep(_ index: Int) -> Binding<Int> {
-        Binding(
-            get: {
-                guard log.reps.indices.contains(index) else { return 0 }
-                return log.reps[index]
-            },
-            set: { newValue in
-                var updated = log.reps
-                guard updated.indices.contains(index) else { return }
-                updated[index] = newValue
-                log.reps = updated
-                if newValue > 0, let session = log.session {
-                    SessionTimingLifecycle.recordFirstRep(in: session)
-                }
-            }
-        )
+    private func durationEntry(index: Int, minutes: Bool, recorded: Bool) -> some View {
+        VStack(spacing: 3) {
+            Text(minutes ? "MIN" : "SEC")
+                .font(HomeTheme.font(10, relativeTo: .caption2)).foregroundStyle(HomeTheme.secondary)
+            measurementEntry(text: durationText(index: index, minutes: minutes),
+                             field: minutes ? .minutes(log.id, index) : .seconds(log.id, index),
+                             label: "\(log.exerciseName), set \(index + 1), \(minutes ? "minutes" : "seconds")", recorded: recorded)
+        }
     }
 
-    private func bindingForRepText(_ index: Int) -> Binding<String> {
-        Binding(
-            get: {
-                let value = bindingForRep(index).wrappedValue
-                return value == 0 ? "" : String(value)
-            },
-            set: { newValue in
-                let trimmedValue = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func measurementEntry(text: Binding<String>, field: SessionInput, label: String, recorded: Bool) -> some View {
+        TextField("—", text: text)
+            .keyboardType(log.trackingType == .distance ? .decimalPad : .numberPad)
+            .multilineTextAlignment(.center)
+            .font(HomeTheme.font(20, weight: "DemiBold", relativeTo: .title3))
+            .monospacedDigit()
+            .foregroundStyle(recorded ? SessionStyle.evergreen : HomeTheme.ink)
+            .frame(minHeight: 44)
+            .background(recorded ? SessionStyle.recordedTint : Color.white, in: RoundedRectangle(cornerRadius: 9))
+            .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(focusedInput.wrappedValue == field ? HomeTheme.link : SessionStyle.inputBoundary, lineWidth: focusedInput.wrappedValue == field ? 2 : 1) }
+            .focused(focusedInput, equals: field)
+            .accessibilityLabel(label)
+            .accessibilityHint(recorded ? "Recorded. Edit the value to change this set." : "Enter a positive value to record this set.")
+    }
 
-                guard !trimmedValue.isEmpty else {
-                    bindingForRep(index).wrappedValue = 0
-                    return
-                }
+    private func setValue(_ value: Double, at index: Int) {
+        guard value.isFinite, value >= 0, value < Double(Int.max) else { return }
+        var updated = log.setValues
+        guard updated.indices.contains(index) else { return }
+        updated[index] = value
+        log.setValues = updated
+        if value > 0, let session = log.session { SessionTimingLifecycle.recordFirstSet(in: session) }
+    }
 
-                let digitsOnly = trimmedValue.filter(\.isNumber)
-                if let parsedValue = Int(digitsOnly) {
-                    bindingForRep(index).wrappedValue = parsedValue
-                }
+    private func bindingForSetText(_ index: Int) -> Binding<String> {
+        Binding(get: {
+            guard log.setValues.indices.contains(index), log.setValues[index] > 0 else { return "" }
+            return log.setValues[index].formatted(.number.grouping(.never).precision(.fractionLength(0...2)))
+        }, set: { text in
+            let trimmed = text.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty { setValue(0, at: index); return }
+            let formatter = NumberFormatter()
+            formatter.numberStyle = .decimal
+            guard trimmed.allSatisfy({ $0.isNumber || $0 == "." || $0 == "," }),
+                  let number = formatter.number(from: trimmed) else { return }
+            setValue(number.doubleValue, at: index)
+        })
+    }
+
+    private func durationText(index: Int, minutes: Bool) -> Binding<String> {
+        Binding(get: {
+            guard log.durations.indices.contains(index), log.durations[index] > 0 else { return "" }
+            let value = log.durations[index]
+            let component = minutes ? value / 60 : value % 60
+            let field: SessionInput = minutes ? .minutes(log.id, index) : .seconds(log.id, index)
+            return component == 0 && focusedInput.wrappedValue == field ? "" : String(component)
+        }, set: { text in
+            guard log.durations.indices.contains(index) else { return }
+            let value: Int
+            if text.isEmpty { value = 0 }
+            else if let parsed = Int(text), parsed >= 0 { value = parsed }
+            else { return }
+            let old = log.durations[index]
+            if minutes {
+                guard value <= (Int.max - 59) / 60 else { return }
+                setValue(Double(value * 60 + old % 60), at: index)
+            } else {
+                guard value < 60 else { return }
+                setValue(Double(old / 60 * 60 + value), at: index)
             }
-        )
+        })
     }
 
     private func persist() {
-        if log.usesBodyweight, log.bodyweightKg > 0 {
-            log.definition.lastBodyweightKg = log.bodyweightKg
-        }
         do {
             try modelContext.save()
         } catch {
@@ -776,15 +893,10 @@ struct ExerciseLogRowView: View {
         }
     }
 
-    private func repsSummary(_ reps: [Int]) -> String {
-        guard !reps.isEmpty else { return "" }
-        return reps.map { String($0) }.joined(separator: ", ") + " reps"
-    }
-
     private var externalWeightBinding: Binding<Double> {
         Binding(
-            get: { weightUnit.fromKg(log.weight) },
-            set: { log.weight = weightUnit.toKg($0) }
+            get: { weightUnit.fromKg(log.weight / log.weightBasis.multiplier) },
+            set: { log.weight = weightUnit.toKg($0) * log.weightBasis.multiplier }
         )
     }
 

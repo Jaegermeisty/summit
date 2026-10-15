@@ -64,55 +64,7 @@ struct WorkoutPlanDetailView: View {
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbarColorScheme(.light, for: .navigationBar)
         .environment(\.colorScheme, .light)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    Button {
-                        editMode = (editMode == .active) ? .inactive : .active
-                    } label: {
-                        Label(editMode == .active ? "Done Selecting" : "Select Workouts", systemImage: "checklist")
-                    }
-
-                    if clipboard.hasWorkouts {
-                        Button {
-                            handlePasteAction()
-                        } label: {
-                            Label("Paste Workouts", systemImage: "doc.on.clipboard")
-                        }
-                    }
-
-                    if !workouts.isEmpty {
-                        Button {
-                            copyWorkouts(workouts.sorted(by: { $0.orderIndex < $1.orderIndex }))
-                        } label: {
-                            Label("Copy All Workouts", systemImage: "doc.on.doc")
-                        }
-                    }
-
-                    Button {
-                        showingEditPlan = true
-                    } label: {
-                        Label("Edit Plan", systemImage: "pencil")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .foregroundStyle(HomeTheme.orange)
-                }
-            }
-
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    if phases.isEmpty {
-                        showCreateWorkout()
-                    } else {
-                        showPhasePrompt(.add)
-                    }
-                } label: {
-                    Image(systemName: "plus")
-                        .foregroundStyle(HomeTheme.orange)
-                }
-            }
-        }
+        .toolbar { planToolbar }
         .safeAreaInset(edge: .bottom) {
             if phases.isEmpty && editMode == .active && !selectedWorkoutIds.isEmpty {
                 selectionActionBar(
@@ -192,6 +144,56 @@ struct WorkoutPlanDetailView: View {
         .onAppear {
             refreshData()
         }
+    }
+
+    @ToolbarContentBuilder private var planToolbar: some ToolbarContent {
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    Button {
+                        editMode = (editMode == .active) ? .inactive : .active
+                    } label: {
+                        Label(editMode == .active ? "Done Selecting" : "Select Workouts", systemImage: "checklist")
+                    }
+
+                    if clipboard.hasWorkouts {
+                        Button {
+                            handlePasteAction()
+                        } label: {
+                            Label("Paste Workouts", systemImage: "doc.on.clipboard")
+                        }
+                    }
+
+                    if !workouts.isEmpty {
+                        Button {
+                            copyWorkouts(workouts.sorted(by: { $0.orderIndex < $1.orderIndex }))
+                        } label: {
+                            Label("Copy All Workouts", systemImage: "doc.on.doc")
+                        }
+                    }
+
+                    Button {
+                        showingEditPlan = true
+                    } label: {
+                        Label("Edit Plan", systemImage: "pencil")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .foregroundStyle(HomeTheme.orange)
+                }
+            }
+
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    if phases.isEmpty {
+                        showCreateWorkout()
+                    } else {
+                        showPhasePrompt(.add)
+                    }
+                } label: {
+                    Image(systemName: "plus")
+                        .foregroundStyle(HomeTheme.orange)
+                }
+            }
     }
 
     private var contentList: some View {
@@ -653,7 +655,14 @@ struct WorkoutPlanDetailView: View {
                         targetRepsMin: exercise.targetRepsMin,
                         targetRepsMax: exercise.targetRepsMax,
                         numberOfSets: exercise.numberOfSets,
-                        notes: exercise.notes
+                        notes: exercise.notes,
+                        trackingType: exercise.trackingType,
+                        weightBasis: exercise.weightBasis,
+                        targetDistanceMeters: exercise.targetDistanceMeters,
+                        targetDurationSeconds: exercise.targetDurationSeconds,
+                        usesBodyweight: exercise.usesBodyweight,
+                        bodyweightFactor: exercise.bodyweightFactor,
+                        bodyweightKg: exercise.bodyweightKg
                     )
                 }
             return WorkoutTemplate(name: workout.name, notes: workout.notes, exercises: exercises)
@@ -695,7 +704,14 @@ struct WorkoutPlanDetailView: View {
                     numberOfSets: exercise.numberOfSets,
                     notes: exercise.notes,
                     orderIndex: idx,
-                    workout: newWorkout
+                    workout: newWorkout,
+                    trackingType: exercise.trackingType,
+                    weightBasis: exercise.weightBasis,
+                    targetDistanceMeters: exercise.targetDistanceMeters,
+                    targetDurationSeconds: exercise.targetDurationSeconds,
+                    usesBodyweight: exercise.usesBodyweight,
+                    bodyweightFactor: exercise.bodyweightFactor,
+                    bodyweightKg: exercise.bodyweightKg
                 )
                 modelContext.insert(newExercise)
             }

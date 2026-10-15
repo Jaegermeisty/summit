@@ -5,7 +5,7 @@ import SwiftData
 @MainActor
 enum AnalyticsDataSource {
     static func validForInsight(_ log: ExerciseLog) -> Bool {
-        guard let reps = log.reps.max(), (1...12).contains(reps),
+        guard log.trackingType == .reps, let reps = log.reps.max(), (1...12).contains(reps),
               log.reps.allSatisfy({ $0 >= 0 }), log.effectiveLoad.isFinite, log.effectiveLoad > 0 else { return false }
         return log.estimatedOneRepMax.isFinite
     }
@@ -18,10 +18,11 @@ enum AnalyticsDataSource {
         var samples: [AnalyticsSessionSample] = []
         for session in sessions {
             let records = bySession[session.id] ?? []
-            let validVolume = records.filter { $0.effectiveLoad.isFinite && $0.effectiveLoad >= 0 && $0.reps.allSatisfy { $0 >= 0 } && $0.reps.contains { $0 > 0 } }
+            let repRecords = records.filter { $0.eligibleForDetailedStrength }
+            let validVolume = repRecords.filter { $0.effectiveLoad.isFinite && $0.effectiveLoad >= 0 && $0.reps.allSatisfy { $0 >= 0 } && $0.reps.contains { $0 > 0 } }
             let volume = validVolume.reduce(0.0) { $0 + $1.effectiveLoad * $1.reps.reduce(0.0) { $0 + Double($1) } }
             samples.append(.init(date: session.date, completed: true, volume: volume,
-                volumeComplete: !records.isEmpty && validVolume.count == records.count && volume.isFinite))
+                volumeComplete: !repRecords.isEmpty && validVolume.count == repRecords.count && volume.isFinite))
             for log in records where validForInsight(log) {
                 let key = "\(log.normalizedExerciseName)|\(log.usesBodyweight)|\(log.usesBodyweight ? log.bodyweightFactor : 1)"
                 observations.append(.init(key: key, name: log.exerciseName, date: session.date, estimate: log.estimatedOneRepMax))
@@ -61,14 +62,20 @@ enum AnalyticsDataSource {
                   cycleSessionsByWorkout.count == expectedWorkoutIds.count else { return }
 
             let cycleSessions = expectedWorkoutIds.compactMap { cycleSessionsByWorkout[$0] }
+            let allLogsBySession = Dictionary(uniqueKeysWithValues: cycleSessions.map { ($0.id, DataHelpers.logs(for: $0, in: modelContext)) })
+            let repLogsBySession = allLogsBySession.mapValues { $0.filter { $0.eligibleForDetailedStrength } }
+            guard repLogsBySession.values.contains(where: { !$0.isEmpty }) else {
+                cycleSessionsByWorkout.removeAll()
+                return
+            }
             let strengthScore = cycleSessions.reduce(0.0) { total, session in
-                let logs = DataHelpers.logs(for: session, in: modelContext)
+                let logs = repLogsBySession[session.id] ?? []
                 return total + logs.reduce(0.0) { partial, log in
                     partial + log.estimatedOneRepMax
                 }
             }
             let volume = cycleSessions.reduce(0.0) { total, session in
-                let logs = DataHelpers.logs(for: session, in: modelContext)
+                let logs = repLogsBySession[session.id] ?? []
                 return total + logs.reduce(0.0) { partial, log in
                     partial + (log.effectiveLoad * Double(log.reps.reduce(0, +)))
                 }
@@ -78,8 +85,8 @@ enum AnalyticsDataSource {
             var contributions: [String: Double] = [:]
             var reliable = true
             for session in cycleSessions {
-                let logs = DataHelpers.logs(for: session, in: modelContext)
-                if logs.isEmpty { reliable = false }
+                let logs = repLogsBySession[session.id] ?? []
+                if allLogsBySession[session.id]?.isEmpty == true { reliable = false }
                 for log in logs {
                     composition.append("\(session.phaseId?.uuidString ?? "none")|\(session.workoutTemplateId)|\(log.normalizedExerciseName)|\(log.usesBodyweight)|\(log.bodyweightFactor)|\(log.reps.count)")
                     contributions[log.exerciseName, default: 0] += log.estimatedOneRepMax

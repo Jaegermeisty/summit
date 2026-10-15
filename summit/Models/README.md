@@ -205,3 +205,21 @@ The app currently uses **local SwiftData persistence** via `ModelContainer.share
 - Archived plans are excluded from Home and Analytics.
 - **Never use relationship traversal in `#Predicate`** (e.g., `$0.workout?.id`). Always use plain UUID fields (e.g., `$0.workoutId`). See INSTRUCTIONS.md for details.
 - **Avoid `@Query` in views pushed by NavigationLink.** Use `FetchDescriptor` + `.onAppear` instead. See INSTRUCTIONS.md for details.
+
+## Exercise tracking measurements
+
+Each exercise template chooses Reps, Distance, or Time. Session logs snapshot the tracking type and weight basis; later template edits do not reinterpret historical measurements. Legacy optional fields fall back to Reps and total weight without rewriting reps data.
+
+External loads are stored as total kilograms. Per-hand entry divides the total by two for display and multiplies the entered load by two for storage. Distance arrays contain metres; duration arrays contain whole seconds. Reps retain their existing storage and bodyweight calculations. `setCount`, `recordedSetCount`, and `hasRecordedSets` are the shared source for progress, history totals, draft cleanup, and completion. A positive measurement starts workout timing once; targets and weight alone do not record a set.
+
+Distance/time analytics show longest sets and period totals, filtered by total load by default. These sessions contribute to activity and frequency, while lifting volume, estimated 1RM, and plan strength use rep logs only. Copy/paste includes tracking type, weight basis, and measurement targets.
+
+`ExerciseTrackingTests` covers the data and analytics behavior. `ExerciseTrackingUITests` runs under the Summit Screenshots scheme against a separate in-memory fixture. `scripts/verify_store_upgrade.py --baseline <shipped-commit>` verifies synthetic legacy-store migration and reopening without accessing a user's database.
+
+## Live exercise changes
+
+`ExerciseSetupDraft` is shared planned setup, with no result measurements. Sessions persist original and current `SessionWorkoutDraft` snapshots. Each active log has a stable entry identifier; replacing a recorded log retains it for history and creates a blank active log in the same draft slot. Planned-set totals include only recorded earlier sets plus active planned sets.
+
+`SessionWorkoutEditor` saves each draft/log mutation together and restores the previous state after a failed save. Customized empty sessions survive cleanup and resume. Finishing can keep changes in the session or promote final choices and planned set counts, after checking that the saved workout still matches the original snapshot. Actual results never become targets. Template-local bodyweight overrides avoid altering other workouts; absent overrides use legacy definition values.
+
+`SessionWorkoutEditorTests` verifies replacements, historical suggestions, resume/reopen, rollback, promotion conflicts, target preservation, and analytics attribution. `SessionWorkoutEditingUITests` exercises the production views using the isolated screenshots bundle.

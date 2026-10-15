@@ -188,7 +188,7 @@ struct DataHelpers {
         }
     }
 
-    /// Remove unfinished sessions that never recorded a positive rep. This also
+    /// Remove unfinished sessions that never recorded a positive set. This also
     /// cleans up drafts left by an app termination before the logger could close.
     static func discardUnrecordedSessions(in context: ModelContext) throws {
         let sessions = try context.fetch(FetchDescriptor<WorkoutSession>(
@@ -211,12 +211,12 @@ struct DataHelpers {
     }
 
     private static func deleteUnrecordedSession(_ session: WorkoutSession, in context: ModelContext) throws -> Bool {
-        guard !session.isCompleted else { return false }
+        guard !session.isCompleted, !session.hasSessionCustomization else { return false }
         let sessionId = session.id
         let logs = try context.fetch(FetchDescriptor<ExerciseLog>(
             predicate: #Predicate<ExerciseLog> { $0.sessionId == sessionId }
         ))
-        guard !logs.contains(where: { $0.reps.contains(where: { $0 > 0 }) }) else { return false }
+        guard !logs.contains(where: { $0.hasRecordedSets }) else { return false }
         context.delete(session)
         return true
     }
@@ -262,34 +262,39 @@ struct DataHelpers {
             .map { logs(for: $0, in: context) } ?? []
         var lastLogsByDefinition: [String: ExerciseLog] = [:]
         for log in lastSessionLogs {
-            lastLogsByDefinition[log.definition.normalizedName] = log
+            lastLogsByDefinition[log.historyKey] = log
         }
 
         for (index, exercise) in sortedExercises.enumerated() {
-            let reps = Array(repeating: 0, count: exercise.numberOfSets)
+            let emptySets = Array(repeating: 0, count: exercise.numberOfSets)
             let definition = exercise.definition
-            let usesBodyweight = definition.usesBodyweight
-            let lastLog = lastLogsByDefinition[definition.normalizedName]
+            let usesBodyweight = exercise.usesBodyweight
+            let lastLog = lastLogsByDefinition[exercise.historyKey]
             let startingWeight = lastLog?.weight ?? exercise.targetWeight
             let bodyweightSeed = usesBodyweight
                 ? ((lastLog?.bodyweightKg ?? 0) > 0
                     ? (lastLog?.bodyweightKg ?? 0)
-                    : (DataHelpers.suggestedBodyweight(for: definition, in: context) ?? definition.lastBodyweightKg))
+                    : (DataHelpers.suggestedBodyweight(for: definition, in: context) ?? exercise.bodyweightKg))
                 : 0
             let log = ExerciseLog(
                 definition: definition,
                 weight: startingWeight,
-                reps: reps,
+                reps: exercise.trackingType == .reps ? emptySets : [],
                 usesBodyweight: usesBodyweight,
                 bodyweightKg: bodyweightSeed,
-                bodyweightFactor: definition.bodyweightFactor,
+                bodyweightFactor: exercise.bodyweightFactor,
                 orderIndex: index,
-                session: session
+                session: session,
+                trackingType: exercise.trackingType,
+                weightBasis: exercise.weightBasis,
+                distances: exercise.trackingType == .distance ? emptySets.map(Double.init) : [],
+                durations: exercise.trackingType == .time ? emptySets : []
             )
             context.insert(log)
         }
 
         do {
+            try SessionWorkoutEditor.initialize(session, workout: workout, in: context, persist: false)
             try context.save()
         } catch {
             print("Error starting session: \(error)")
@@ -495,12 +500,14 @@ struct DataHelpers {
     /// Suggested starting weight based on last logged data (if any) or last template
     static func suggestedTargetWeight(
         for definition: ExerciseDefinition,
+        trackingType: ExerciseTrackingType = .reps,
         in context: ModelContext
     ) -> Double? {
-        if let loggedWeight = lastLoggedWeight(for: definition, in: context) {
-            return loggedWeight
-        }
-        return lastExerciseTemplate(for: definition, in: context)?.targetWeight
+        if let log = exerciseHistory(for: definition.name, in: context)
+            .last(where: { $0.trackingType == trackingType }) { return log.weight }
+        let templates = (try? context.fetch(FetchDescriptor<Exercise>())) ?? []
+        return templates.filter { $0.normalizedName == definition.normalizedName && $0.trackingType == trackingType }
+            .max(by: { $0.createdAt < $1.createdAt })?.targetWeight
     }
 
     /// Get the most recently logged bodyweight for a canonical exercise

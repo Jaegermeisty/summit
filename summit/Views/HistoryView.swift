@@ -205,7 +205,7 @@ private struct HistoryGridCard: View {
     let session: WorkoutSession
 
     private var setCount: Int {
-        session.exerciseLogs.reduce(0) { $0 + $1.reps.filter { $0 > 0 }.count }
+        session.exerciseLogs.reduce(0) { $0 + $1.recordedSetCount }
     }
 
     var body: some View {
@@ -309,7 +309,7 @@ struct HistoryRowView: View {
     }
 
     @ViewBuilder private var metrics: some View {
-        let count = session.exerciseLogs.reduce(0) { $0 + $1.reps.filter { $0 > 0 }.count }
+        let count = session.exerciseLogs.reduce(0) { $0 + $1.recordedSetCount }
         if count > 0 { Label("\(count) set\(count == 1 ? "" : "s")", systemImage: "checkmark.circle") }
         if let duration = SessionDuration.seconds(start: session.timingStart, end: session.completedAt, override: session.durationOverrideSeconds) {
             Label(SessionDuration.label(duration), systemImage: "clock")
@@ -348,7 +348,7 @@ struct HistorySessionDetailView: View {
                     : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
                 summaryLayout {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("\(logs.reduce(0) { $0 + $1.reps.filter { $0 > 0 }.count })")
+                        Text("\(logs.reduce(0) { $0 + $1.recordedSetCount })")
                             .font(HomeTheme.font(26, weight: "DemiBold", relativeTo: .title2))
                         Text("Recorded sets").font(HomeTheme.font(12))
                     }
@@ -374,9 +374,12 @@ struct HistorySessionDetailView: View {
                     ForEach(logs) { log in
                         VStack(alignment: .leading, spacing: 8) {
                             Text(log.exerciseName).font(HomeTheme.font(18, weight: "DemiBold"))
-                            Text(log.reps.enumerated().map { "Set \($0.offset + 1): \($0.element > 0 ? String($0.element) : "—")" }.joined(separator: "  ·  "))
+                            if log.isRetained {
+                                Text("Earlier in this session").font(HomeTheme.font(13, weight: "DemiBold")).foregroundStyle(HomeTheme.secondary)
+                            }
+                            Text(log.setsSummary)
                                 .font(HomeTheme.font(14)).foregroundStyle(HomeTheme.secondary)
-                            Text("\(unit.format(log.weight)) \(unit.symbol)\(log.usesBodyweight ? " external" : "")")
+                            Text(log.weightBasis.label(totalKg: log.weight, unit: unit) + (log.usesBodyweight ? " external" : ""))
                                 .font(HomeTheme.font(14, weight: "Medium")).foregroundStyle(HomeTheme.link)
                             if log.usesBodyweight {
                                 Text("Bodyweight: \(unit.format(log.bodyweightKg)) \(unit.symbol)")
