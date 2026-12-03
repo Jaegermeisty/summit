@@ -196,6 +196,8 @@ private struct NameWelcomeRidge: Shape {
     }
 }
 
+#if DEBUG
 #Preview {
     NameWelcomeView()
 }
+#endif

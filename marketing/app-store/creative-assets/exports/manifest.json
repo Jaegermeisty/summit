@@ -1,0 +1,16 @@
+[
+  {
+    "file": "summit-header.png",
+    "width": 3840,
+    "height": 1646,
+    "mode": "RGB",
+    "sha256": "41efef6de4bb3679050db635459efc26a088714185a5eb33171d3169eb3f0efd"
+  },
+  {
+    "file": "summit-search-results.png",
+    "width": 3840,
+    "height": 2560,
+    "mode": "RGB",
+    "sha256": "329e3d81a2e2cd002f3936ea14823b5b1eb304aef30c7650445c3804c0b6ec49"
+  }
+]

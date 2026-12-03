@@ -180,7 +180,9 @@ struct CreateWorkoutView: View {
     }
 }
 
+#if DEBUG
 #Preview {
     CreateWorkoutView(workoutPlan: WorkoutPlan(name: "Push Pull Legs"))
         .modelContainer(ModelContainer.preview)
 }
+#endif

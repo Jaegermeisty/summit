@@ -238,9 +238,11 @@ struct SettingsView: View {
     }
 }
 
+#if DEBUG
 #Preview {
     NavigationStack {
         SettingsView()
             .environmentObject(PurchaseManager())
     }
 }
+#endif

@@ -64,7 +64,9 @@ struct CreateWorkoutPlanView: View {
     }
 }
 
+#if DEBUG
 #Preview {
     CreateWorkoutPlanView()
         .modelContainer(ModelContainer.preview)
 }
+#endif

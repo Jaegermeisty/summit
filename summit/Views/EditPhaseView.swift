@@ -61,7 +61,9 @@ struct EditPhaseView: View {
     }
 }
 
+#if DEBUG
 #Preview {
     EditPhaseView(phase: PlanPhase(name: "Phase 1", orderIndex: 0))
         .modelContainer(ModelContainer.preview)
 }
+#endif

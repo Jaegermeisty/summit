@@ -12,7 +12,7 @@ struct EditExerciseView: View {
             let previous = ExerciseSetupDraft(exercise)
             let previousDefinition = exercise.definition
             let overrides = (exercise.usesBodyweightOverride, exercise.bodyweightFactorOverride, exercise.bodyweightKgOverride)
-            let raws = (exercise.trackingTypeRaw, exercise.weightBasisRaw)
+            let raws = (exercise.trackingTypeRaw, exercise.weightBasisRaw, exercise.repEntryModeRaw, exercise.strengthEstimateEnabled, exercise.repCalculationVersion)
             let normalized = setup.normalizedName
             let descriptor = FetchDescriptor<ExerciseDefinition>(predicate: #Predicate { $0.normalizedName == normalized })
             let existing = try context.fetch(descriptor).first
@@ -24,6 +24,7 @@ struct EditExerciseView: View {
                 exercise.definition = previousDefinition; previous.apply(to: exercise)
                 exercise.usesBodyweightOverride = overrides.0; exercise.bodyweightFactorOverride = overrides.1; exercise.bodyweightKgOverride = overrides.2
                 exercise.trackingTypeRaw = raws.0; exercise.weightBasisRaw = raws.1
+                exercise.repEntryModeRaw = raws.2; exercise.strengthEstimateEnabled = raws.3; exercise.repCalculationVersion = raws.4
                 if existing == nil { context.delete(definition) }
                 throw error
             }

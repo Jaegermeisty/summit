@@ -9,8 +9,11 @@ final class SessionWorkoutEditingUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["screenshot-ready-" + scenario].firstMatch.waitForExistence(timeout: 20))
         return app
     }
-    @MainActor private func reveal(_ field: XCUIElement, in app: XCUIApplication) {
-        for _ in 0..<16 {
+    @MainActor private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
+        // The Stepper container itself has no hit point; its buttons do.
+        let field = element.elementType == .stepper
+            ? element.buttons.matching(NSPredicate(format: "identifier ENDSWITH 'Increment'")).firstMatch : element
+        for _ in 0..<32 {
             let progress = app.staticTexts.matching(NSPredicate(format: "label MATCHES '[0-9]+ of [0-9]+ sets'")).firstMatch
             let inSheet = app.textFields["Exercise name"].exists || app.staticTexts["Use these changes next time?"].exists
             let top = progress.exists && !inSheet ? progress.frame.maxY + 20 : app.frame.minY + 80
@@ -19,10 +22,11 @@ final class SessionWorkoutEditingUITests: XCTestCase {
             let bottom = keyboard.exists ? min(keyboard.frame.minY - 20, done.exists ? done.frame.minY - 20 : keyboard.frame.minY - 20)
                 : app.frame.maxY - (inSheet ? 75 : 10)
             if field.isHittable && field.frame.minY >= top && field.frame.maxY <= bottom { return }
-            let direction: CGFloat = field.exists && field.frame.minY < top ? -1 : 1
+            // SwiftUI can report a zero frame for a control below the visible scroll area.
+            let direction: CGFloat = field.exists && field.frame != .zero && field.frame.minY < top ? -1 : 1
             let middle = (top + bottom) / 2; let step = min(110,(bottom-top)/3)
-            let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.midX,dy: middle + direction*step/2))
-            let end = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.midX,dy: middle - direction*step/2))
+            let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.minX + 12,dy: middle + direction*step/2))
+            let end = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.minX + 12,dy: middle - direction*step/2))
             start.press(forDuration: 0.05, thenDragTo: end)
         }
         XCTAssertTrue(field.isHittable)
@@ -105,7 +109,12 @@ final class SessionWorkoutEditingUITests: XCTestCase {
         name.tap(); dismissKeyboardIntro(app); name.typeText("Smith Machine Squat")
         app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 3))
-        reveal(app.steppers["planned-set-count"],in: app)
+        let sets = app.steppers["planned-set-count"]
+        reveal(sets,in: app)
+        sets.buttons["planned-set-count-Increment"].tap()
+        XCTAssertEqual(sets.value as? String, "4")
+        sets.buttons["planned-set-count-Decrement"].tap()
+        XCTAssertEqual(sets.value as? String, "3")
         capture(app,"editing-large-targets")
         app.buttons["Replace exercise"].tap()
         XCTAssertTrue(app.staticTexts["0 of 3 sets"].waitForExistence(timeout: 5))

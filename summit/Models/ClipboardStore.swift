@@ -54,4 +54,7 @@ struct ExerciseTemplate: Identifiable {
     var usesBodyweight: Bool? = nil
     var bodyweightFactor: Double? = nil
     var bodyweightKg: Double? = nil
+    var repEntryMode: RepEntryMode = .total
+    var strengthEstimateEnabled: Bool? = nil
+    var repCalculationVersion: Int? = nil
 }

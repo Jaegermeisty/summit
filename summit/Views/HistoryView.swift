@@ -377,9 +377,9 @@ struct HistorySessionDetailView: View {
                             if log.isRetained {
                                 Text("Earlier in this session").font(HomeTheme.font(13, weight: "DemiBold")).foregroundStyle(HomeTheme.secondary)
                             }
-                            Text(log.setsSummary)
+                            Text(log.setsSummary(unit: unit))
                                 .font(HomeTheme.font(14)).foregroundStyle(HomeTheme.secondary)
-                            Text(log.weightBasis.label(totalKg: log.weight, unit: unit) + (log.usesBodyweight ? " external" : ""))
+                            Text(log.loadSummary(unit: unit) + (log.usesBodyweight ? " external" : ""))
                                 .font(HomeTheme.font(14, weight: "Medium")).foregroundStyle(HomeTheme.link)
                             if log.usesBodyweight {
                                 Text("Bodyweight: \(unit.format(log.bodyweightKg)) \(unit.symbol)")

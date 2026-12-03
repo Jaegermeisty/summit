@@ -1,0 +1,16 @@
+[
+  {
+    "file": "summit-progress-header.png",
+    "width": 3840,
+    "height": 1646,
+    "mode": "RGB",
+    "sha256": "805dc2e651c4dfd19b98dca47434a85fa987e86b4e20de2d8e24d5417ec8d980"
+  },
+  {
+    "file": "summit-progress-search-results.png",
+    "width": 3840,
+    "height": 2560,
+    "mode": "RGB",
+    "sha256": "c0948ad5127c4b99b4bbb4e67dd891a7ec7fd59eb073c82a5bfe8bdae97aead1"
+  }
+]

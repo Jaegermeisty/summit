@@ -9,6 +9,7 @@ struct MeasuredExerciseSample: Identifiable {
     let basis: ExerciseWeightBasis
     let longest: Double
     let total: Double
+    let measurements: [Double]
 
     init?(_ log: ExerciseLog) {
         guard log.trackingType != .reps, let session = log.session, session.isCompleted,
@@ -22,6 +23,7 @@ struct MeasuredExerciseSample: Identifiable {
         self.basis = log.weightBasis
         self.longest = longest
         self.total = total
+        self.measurements = log.recordedValues
     }
 
     static func matching(_ samples: [Self], type: ExerciseTrackingType, load: Double?, from: Date, through: Date) -> [Self] {

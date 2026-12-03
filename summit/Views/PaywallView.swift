@@ -178,6 +178,7 @@ struct PaywallView: View {
     }
 }
 
+#if DEBUG
 #Preview {
     PaywallView(
         title: "Unlock Pro",
@@ -193,3 +194,4 @@ struct PaywallView: View {
         secondaryAction: {}
     )
 }
+#endif

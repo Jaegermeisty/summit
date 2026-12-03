@@ -5,7 +5,19 @@ import SwiftData
 @MainActor
 enum AnalyticsDataSource {
     static func validForInsight(_ log: ExerciseLog) -> Bool {
-        guard log.trackingType == .reps, let reps = log.reps.max(), (1...12).contains(reps),
+        guard log.eligibleForDetailedStrength else { return false }
+        if log.hasSeparateSides && log.usesIndependentRepSetup {
+            guard let best = log.pairedStrengthPerformance, best.estimate.isFinite else { return false }
+            let pair = log.sideSet(at: best.index)
+            return [pair.left, pair.right].allSatisfy {
+                (1...12).contains($0.reps ?? 0) && ($0.weightKg ?? log.weight).isFinite && ($0.weightKg ?? log.weight) > 0
+            }
+        }
+        if log.hasSeparateSides {
+            guard let side = log.sideStrengthPerformance, (1...12).contains(side.reps), side.weight.isFinite, side.weight > 0 else { return false }
+            return log.estimatedOneRepMax.isFinite
+        }
+        guard let reps = log.reps.max(), (1...12).contains(reps),
               log.reps.allSatisfy({ $0 >= 0 }), log.effectiveLoad.isFinite, log.effectiveLoad > 0 else { return false }
         return log.estimatedOneRepMax.isFinite
     }
@@ -18,13 +30,13 @@ enum AnalyticsDataSource {
         var samples: [AnalyticsSessionSample] = []
         for session in sessions {
             let records = bySession[session.id] ?? []
-            let repRecords = records.filter { $0.eligibleForDetailedStrength }
+            let repRecords = records.filter { $0.eligibleForLiftingVolume }
             let validVolume = repRecords.filter { $0.effectiveLoad.isFinite && $0.effectiveLoad >= 0 && $0.reps.allSatisfy { $0 >= 0 } && $0.reps.contains { $0 > 0 } }
-            let volume = validVolume.reduce(0.0) { $0 + $1.effectiveLoad * $1.reps.reduce(0.0) { $0 + Double($1) } }
+            let volume = validVolume.reduce(0.0) { $0 + $1.liftingVolume }
             samples.append(.init(date: session.date, completed: true, volume: volume,
                 volumeComplete: !repRecords.isEmpty && validVolume.count == repRecords.count && volume.isFinite))
             for log in records where validForInsight(log) {
-                let key = "\(log.normalizedExerciseName)|\(log.usesBodyweight)|\(log.usesBodyweight ? log.bodyweightFactor : 1)"
+                let key = "\(log.normalizedExerciseName)|\(log.usesBodyweight)|\(log.usesBodyweight ? log.bodyweightFactor : 1)" + log.repAnalyticsMode.historySuffix
                 observations.append(.init(key: key, name: log.exerciseName, date: session.date, estimate: log.estimatedOneRepMax))
             }
         }
@@ -63,7 +75,7 @@ enum AnalyticsDataSource {
 
             let cycleSessions = expectedWorkoutIds.compactMap { cycleSessionsByWorkout[$0] }
             let allLogsBySession = Dictionary(uniqueKeysWithValues: cycleSessions.map { ($0.id, DataHelpers.logs(for: $0, in: modelContext)) })
-            let repLogsBySession = allLogsBySession.mapValues { $0.filter { $0.eligibleForDetailedStrength } }
+            let repLogsBySession = allLogsBySession.mapValues { $0.filter { $0.eligibleForLiftingVolume } }
             guard repLogsBySession.values.contains(where: { !$0.isEmpty }) else {
                 cycleSessionsByWorkout.removeAll()
                 return
@@ -71,13 +83,13 @@ enum AnalyticsDataSource {
             let strengthScore = cycleSessions.reduce(0.0) { total, session in
                 let logs = repLogsBySession[session.id] ?? []
                 return total + logs.reduce(0.0) { partial, log in
-                    partial + log.estimatedOneRepMax
+                    partial + (log.eligibleForDetailedStrength ? log.estimatedOneRepMax : 0)
                 }
             }
             let volume = cycleSessions.reduce(0.0) { total, session in
                 let logs = repLogsBySession[session.id] ?? []
                 return total + logs.reduce(0.0) { partial, log in
-                    partial + (log.effectiveLoad * Double(log.reps.reduce(0, +)))
+                    partial + log.liftingVolume
                 }
             }
             let cycleDate = cycleSessions.map(\.date).max() ?? Date()
@@ -88,13 +100,18 @@ enum AnalyticsDataSource {
                 let logs = repLogsBySession[session.id] ?? []
                 if allLogsBySession[session.id]?.isEmpty == true { reliable = false }
                 for log in logs {
-                    composition.append("\(session.phaseId?.uuidString ?? "none")|\(session.workoutTemplateId)|\(log.normalizedExerciseName)|\(log.usesBodyweight)|\(log.bodyweightFactor)|\(log.reps.count)")
-                    contributions[log.exerciseName, default: 0] += log.estimatedOneRepMax
+                    composition.append("\(session.phaseId?.uuidString ?? "none")|\(session.workoutTemplateId)|\(log.normalizedExerciseName)|\(log.usesBodyweight)|\(log.bodyweightFactor)|\(log.reps.count)" + log.repAnalyticsMode.historySuffix + (log.includesStrengthEstimate ? "" : "|noEstimate"))
+                    contributions[log.exerciseName, default: 0] += log.eligibleForDetailedStrength ? log.estimatedOneRepMax : 0
                     if !validForInsight(log) { reliable = false }
                 }
             }
             points.append(PlanMetricPoint(date: cycleDate, volume: volume, strengthScore: strengthScore,
-                signature: composition.sorted().joined(separator: ";"), contributions: contributions, reliable: reliable))
+                signature: composition.sorted().joined(separator: ";"), contributions: contributions, reliable: reliable,
+                hasStrengthData: repLogsBySession.values.flatMap { $0 }.contains { $0.eligibleForDetailedStrength }
+                    && !repLogsBySession.values.flatMap { $0 }.contains {
+                        $0.usesIndependentRepSetup && $0.hasSeparateSides && $0.includesStrengthEstimate
+                            && $0.hasRecordedSets && !$0.eligibleForDetailedStrength
+                    }))
             cycleSessionsByWorkout.removeAll()
         }
 

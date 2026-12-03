@@ -24,9 +24,18 @@ final class ExerciseLog {
     var retainedForHistory: Bool?
     var isRetained: Bool { retainedForHistory == true }
     var sessionPlannedSetCount: Int { isRetained ? recordedSetCount : setCount }
-    var sessionVisibleIndices: [Int] { setValues.indices.filter { !isRetained || setValues[$0] > 0 } }
-    var eligibleForDetailedStrength: Bool { trackingType == .reps && (session?.originalWorkoutData == nil || hasRecordedSets) }
+    var sessionVisibleIndices: [Int] { setValues.indices.filter { !isRetained || isSetRecorded($0) } }
+    var eligibleForDetailedStrength: Bool { eligibleForLiftingVolume && includesStrengthEstimate && !hasPendingSides && (!usesIndependentRepSetup || !hasSeparateSides || pairedStrengthPerformance != nil) }
 
+    /// nil preserves the original each-side interpretation in existing stores.
+    var repCalculationVersion: Int?
+    var repEntryModeRaw: String?
+    var strengthEstimateEnabled: Bool?
+    var sideSetsData: Data?
+    var repEntryMode: RepEntryMode {
+        get { trackingType == .reps && !usesBodyweight ? (RepEntryMode(rawValue: repEntryModeRaw ?? "") ?? .total) : .total }
+        set { repEntryModeRaw = newValue.rawValue }
+    }
     var trackingTypeRaw: String?
     var weightBasisRaw: String?
     var distancesData: Data?
@@ -37,7 +46,7 @@ final class ExerciseLog {
         set { trackingTypeRaw = newValue.rawValue }
     }
     var weightBasis: ExerciseWeightBasis {
-        get { trackingType == .reps ? .total : (ExerciseWeightBasis(rawValue: weightBasisRaw ?? "") ?? .total) }
+        get { trackingType == .reps && (usesBodyweight || repCalculationVersion != 2) ? .total : (ExerciseWeightBasis(rawValue: weightBasisRaw ?? "") ?? .total) }
         set { weightBasisRaw = newValue.rawValue }
     }
     var distances: [Double] {
@@ -66,19 +75,29 @@ final class ExerciseLog {
         }
     }
     var setCount: Int { setValues.count }
-    var recordedSetCount: Int { setValues.filter { $0.isFinite && $0 > 0 }.count }
+    var recordedSetCount: Int { setValues.indices.filter(isSetRecorded).count }
     var hasRecordedSets: Bool { recordedSetCount > 0 }
     var recordedValues: [Double] { setValues.filter { $0.isFinite && $0 > 0 } }
-    var historyKey: String { normalizedExerciseName + "|" + trackingType.rawValue }
-    var setsSummary: String {
-        setValues.enumerated().filter { !isRetained || $0.element > 0 }.map { "Set \($0.offset + 1): " + ($0.element > 0 ? trackingType.formatted($0.element) : "—") }.joined(separator: "  ·  ")
+    var repAnalyticsMode: RepAnalyticsMode {
+        repEntryMode == .eachSide ? (repCalculationVersion == 2 ? .perSide : .legacyEachSide) : .total
+    }
+    var historyKey: String { normalizedExerciseName + "|" + trackingType.rawValue + repAnalyticsMode.historySuffix }
+    var setsSummary: String { setsSummary(unit: .kg) }
+    func setsSummary(unit: WeightUnit) -> String {
+        sessionVisibleIndices.map { "Set \($0 + 1): " + setSummary(at: $0, unit: unit) }.joined(separator: "  ·  ")
     }
     func performanceSummary(unit: WeightUnit) -> String {
         let load = usesBodyweight && trackingType == .reps
             ? "BW \(unit.format(bodyweightKg)) \(unit.symbol) · external \(unit.format(weight)) \(unit.symbol)"
-            : weightBasis.label(totalKg: weight, unit: unit)
+            : loadSummary(unit: unit)
         let measurements: String
-        if trackingType == .reps {
+        if hasSeparateSides {
+            if sideSets.isEmpty {
+                measurements = reps.map { $0 > 0 ? String($0) : "—" }.joined(separator: ", ") + " reps each side"
+            } else {
+                measurements = reps.indices.map { setSummary(at: $0, unit: unit) }.joined(separator: ", ")
+            }
+        } else if trackingType == .reps {
             measurements = setValues.map { $0 > 0 ? String(Int($0)) : "—" }.joined(separator: ", ") + " reps"
         } else {
             measurements = setValues.map { $0 > 0 ? trackingType.formatted($0) : "—" }.joined(separator: ", ")
@@ -103,8 +122,14 @@ final class ExerciseLog {
         trackingType: ExerciseTrackingType = .reps,
         weightBasis: ExerciseWeightBasis = .total,
         distances: [Double] = [],
-        durations: [Int] = []
+        durations: [Int] = [],
+        repEntryMode: RepEntryMode = .total,
+        strengthEstimateEnabled: Bool? = nil,
+        repCalculationVersion: Int? = nil
     ) {
+        self.repCalculationVersion = repCalculationVersion
+        self.repEntryModeRaw = repEntryMode == .total ? nil : repEntryMode.rawValue
+        self.strengthEstimateEnabled = strengthEstimateEnabled
         self.id = id
         self.definition = definition
         self.weight = weight
@@ -156,7 +181,14 @@ final class ExerciseLog {
     /// Calculate the estimated 1RM using the best set (highest reps)
     /// Formula: 1RM = weight × (1 + reps/30)
     var estimatedOneRepMax: Double {
-        guard trackingType == .reps else { return 0 }
+        guard trackingType == .reps, includesStrengthEstimate else { return 0 }
+        if hasSeparateSides && usesIndependentRepSetup {
+            return pairedStrengthPerformance?.estimate ?? 0
+        }
+        if hasSeparateSides {
+            guard let best = sideStrengthPerformance else { return 0 }
+            return best.weight * (1 + Double(best.reps) / 30)
+        }
         guard let bestReps = reps.max(), bestReps > 0 else {
             return effectiveLoad
         }

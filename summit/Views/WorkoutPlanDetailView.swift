@@ -662,7 +662,9 @@ struct WorkoutPlanDetailView: View {
                         targetDurationSeconds: exercise.targetDurationSeconds,
                         usesBodyweight: exercise.usesBodyweight,
                         bodyweightFactor: exercise.bodyweightFactor,
-                        bodyweightKg: exercise.bodyweightKg
+                        bodyweightKg: exercise.bodyweightKg,
+                    repEntryMode: exercise.repEntryMode,
+                    strengthEstimateEnabled: exercise.strengthEstimateEnabled, repCalculationVersion: exercise.repCalculationVersion
                     )
                 }
             return WorkoutTemplate(name: workout.name, notes: workout.notes, exercises: exercises)
@@ -711,7 +713,9 @@ struct WorkoutPlanDetailView: View {
                     targetDurationSeconds: exercise.targetDurationSeconds,
                     usesBodyweight: exercise.usesBodyweight,
                     bodyweightFactor: exercise.bodyweightFactor,
-                    bodyweightKg: exercise.bodyweightKg
+                    bodyweightKg: exercise.bodyweightKg,
+                    repEntryMode: exercise.repEntryMode,
+                    strengthEstimateEnabled: exercise.strengthEstimateEnabled, repCalculationVersion: exercise.repCalculationVersion
                 )
                 modelContext.insert(newExercise)
             }
@@ -884,6 +888,7 @@ struct PhasePromptView: View {
     }
 }
 
+#if DEBUG
 #Preview {
     NavigationStack {
         WorkoutPlanDetailView(plan: {
@@ -906,3 +911,4 @@ struct PhasePromptView: View {
     .modelContainer(ModelContainer.preview)
     .environmentObject(ClipboardStore())
 }
+#endif

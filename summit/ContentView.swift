@@ -610,9 +610,11 @@ private extension View {
     }
 }
 
+#if DEBUG
 #Preview("Warm Home") {
     ContentView()
         .modelContainer(ModelContainer.preview)
         .environmentObject(PurchaseManager())
         .environmentObject(ClipboardStore())
 }
+#endif

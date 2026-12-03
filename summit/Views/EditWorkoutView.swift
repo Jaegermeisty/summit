@@ -72,7 +72,9 @@ struct EditWorkoutView: View {
     }
 }
 
+#if DEBUG
 #Preview {
     EditWorkoutView(workout: Workout(name: "Push Day", notes: "Tempo focus", orderIndex: 0))
         .modelContainer(ModelContainer.preview)
 }
+#endif

@@ -288,7 +288,8 @@ struct DataHelpers {
                 trackingType: exercise.trackingType,
                 weightBasis: exercise.weightBasis,
                 distances: exercise.trackingType == .distance ? emptySets.map(Double.init) : [],
-                durations: exercise.trackingType == .time ? emptySets : []
+                durations: exercise.trackingType == .time ? emptySets : [],
+                repEntryMode: exercise.repEntryMode, strengthEstimateEnabled: exercise.strengthEstimateEnabled, repCalculationVersion: exercise.repCalculationVersion
             )
             context.insert(log)
         }
@@ -501,12 +502,13 @@ struct DataHelpers {
     static func suggestedTargetWeight(
         for definition: ExerciseDefinition,
         trackingType: ExerciseTrackingType = .reps,
+        repEntryMode: RepEntryMode = .total,
         in context: ModelContext
     ) -> Double? {
         if let log = exerciseHistory(for: definition.name, in: context)
-            .last(where: { $0.trackingType == trackingType }) { return log.weight }
+            .last(where: { $0.trackingType == trackingType && $0.repEntryMode == repEntryMode && $0.session?.isCompleted == true && $0.hasRecordedSets }) { return log.weight }
         let templates = (try? context.fetch(FetchDescriptor<Exercise>())) ?? []
-        return templates.filter { $0.normalizedName == definition.normalizedName && $0.trackingType == trackingType }
+        return templates.filter { $0.normalizedName == definition.normalizedName && $0.trackingType == trackingType && $0.repEntryMode == repEntryMode }
             .max(by: { $0.createdAt < $1.createdAt })?.targetWeight
     }
 

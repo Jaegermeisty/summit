@@ -43,11 +43,14 @@ struct AnalyticsView: View {
     @State private var selectedPlanId: UUID?
     @AppStorage("pinnedExerciseIds") private var pinnedExerciseIdsData: Data = Data()
 
+    @State private var selectedRepMode: RepAnalyticsMode = .total
+    @State private var availableRepModes: [RepAnalyticsMode] = [.total]
     @State private var trackingType: ExerciseTrackingType = .reps
     @State private var availableTrackingTypes: [ExerciseTrackingType] = [.reps]
     @State private var measuredSamples: [MeasuredExerciseSample] = []
     @State private var selectedLoad: Double?
     @State private var selectedMeasuredDate: Date?
+    @State private var bestRecentPairSummary: String?
     @State private var bestRecentSet: (load: Double, reps: Int, date: Date)?
     @State private var exerciseSeries: [ExerciseMetricPoint] = []
     @State private var planSeries: [PlanMetricPoint] = []
@@ -75,7 +78,15 @@ struct AnalyticsView: View {
             reloadOverview()
             if selectedExerciseId == nil {
                 #if SUMMIT_SCREENSHOTS
-                selectedExerciseId = definitions.first { $0.name == "Bench Press" }?.id ?? definitions.first?.id
+                let previewName: String
+                switch ScreenshotFixture.scenario {
+                case "independent-analytics": previewName = "Bulgarian split squat"
+                case "side-analytics": previewName = "Half-kneeling single-arm cable row"
+                case "measured-distance": previewName = "Farmer's carry"
+                case "measured-time": previewName = "Plank"
+                default: previewName = "Bench Press"
+                }
+                selectedExerciseId = definitions.first { $0.name == previewName }?.id ?? definitions.first?.id
                 #else
                 selectedExerciseId = definitions.first?.id
                 #endif
@@ -114,6 +125,13 @@ struct AnalyticsView: View {
         .onChange(of: trackingType) { _, _ in
             selectedMeasuredDate = nil
             reloadExerciseSeries(resetLoad: true)
+        }
+        .onChange(of: weightUnitRaw) { _, _ in
+            selectedExercisePoint = nil
+            reloadExerciseSeries()
+        }
+        .onChange(of: selectedRepMode) { _, _ in
+            selectedExercisePoint = nil; reloadExerciseSeries()
         }
         .onChange(of: selectedPlanId) { _, _ in
             reloadPlanSeries()
@@ -358,11 +376,21 @@ struct AnalyticsView: View {
                 .padding(.horizontal, 16)
             }
 
+            if trackingType == .reps && availableRepModes.count > 1 {
+                Picker("Logging convention", selection: $selectedRepMode) {
+                    ForEach(availableRepModes) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented).padding(.horizontal, 16)
+            }
             if !purchaseManager.isPro {
                 infoCard {
                     lockedChartPlaceholder(message: "Unlock Pro to view exercise analytics.")
                 }
                 .padding(.horizontal, 16)
+            } else if trackingType == .distance {
+                DistanceAnalyticsView(samples: measuredSamples, from: period.start(now: snapshotNow, calendar: SummitClock.calendar), through: snapshotNow, unit: weightUnit)
+                    .id(selectedExerciseId)
+                    .padding(.horizontal, 16)
             } else if trackingType != .reps {
                 measuredExerciseSection
                     .padding(.horizontal, 16)
@@ -380,8 +408,18 @@ struct AnalyticsView: View {
             } else {
                 infoCard {
                     VStack(alignment: .leading, spacing: 14) {
-                        Text("Estimated 1RM (\(weightUnit.symbol))").font(HomeTheme.font(18, weight: "DemiBold"))
-                        if let best = bestRecentSet {
+                        Text(selectedRepMode == .legacyEachSide ? "Estimated 1RM · best side (\(weightUnit.symbol))" : "Estimated 1RM (\(weightUnit.symbol))").font(HomeTheme.font(18, weight: "DemiBold"))
+                        if selectedRepMode == .perSide {
+                            Text("One estimate for both sides: average of both sides per complete set, then the best set. Volume includes all recorded reps.")
+                                .font(HomeTheme.font(12)).foregroundStyle(HomeTheme.secondary)
+                        } else if selectedRepMode == .legacyEachSide {
+                            Text("Earlier records retain their original best-side calculation and are shown separately.")
+                                .font(HomeTheme.font(12)).foregroundStyle(HomeTheme.secondary)
+                        }
+                        if let summary = bestRecentPairSummary {
+                            Text("Best recorded set: " + summary)
+                                .font(HomeTheme.font(12)).foregroundStyle(HomeTheme.secondary)
+                        } else if let best = bestRecentSet {
                             Text("Best recorded set: \(weightUnit.format(best.load)) \(weightUnit.symbol) effective load × \(best.reps) reps")
                                 .font(HomeTheme.font(12)).foregroundStyle(HomeTheme.secondary)
                         }
@@ -424,6 +462,8 @@ struct AnalyticsView: View {
                                     Text("\(weightUnit.format(selected.oneRepMax)) \(weightUnit.symbol)")
                                         .font(.caption)
                                         .foregroundStyle(HomeTheme.ink)
+                                    Text(selected.details).font(.caption2).foregroundStyle(HomeTheme.secondary)
+                                        .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 220, alignment: .leading)
                                 }
                                 .padding(6)
                                 .background(
@@ -482,7 +522,7 @@ struct AnalyticsView: View {
         .alert("Exercise Progress", isPresented: $showingExerciseInfo) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Each point is one completed exercise log, not a daily average. Estimated 1RM = effective load × (1 + best reps/30). Bodyweight effective load = max(0, bodyweight + external weight) × factor. Historical zero-rep logs retain the original load fallback in this detailed chart; the insight layer excludes them. Distance/time charts show the longest recorded set at the selected weight and period totals. All weights can mix different loads; these measurements are excluded from lifting volume and strength estimates.")
+            Text("Each point is one completed exercise log, not a daily average. Estimated 1RM = effective load × (1 + best reps/30). Bodyweight effective load = max(0, bodyweight + external weight) × factor. Historical zero-rep logs retain the original load fallback in this detailed chart; the insight layer excludes them. Distance charts offer carry volume (total external weight × metres), weight at a fixed distance, and distance at a fixed weight. Carry volume is not a strength or calorie estimate; equal products can have different demands. Time charts show the longest recorded set at the selected weight and period totals. All weights can mix different loads; these measurements are excluded from lifting volume and strength estimates.")
         }
         .sheet(isPresented: $showingExercisePicker) {
             exercisePickerSheet(pinnedIds: pinnedIds)
@@ -673,9 +713,14 @@ struct AnalyticsView: View {
 
                     infoCard {
                         VStack(alignment: .leading, spacing: 16) {
-                            planInterpretation(volume: false)
-                            strengthChart
-                            planDrivers
+                            if planStrengthPoints.isEmpty {
+                                Text("No strength estimates for these cycles. Recorded lifting volume is shown below.")
+                                    .font(HomeTheme.font(14)).foregroundStyle(HomeTheme.secondary)
+                            } else {
+                                planInterpretation(volume: false)
+                                strengthChart
+                                planDrivers
+                            }
                         }
                     }
                     .padding(.horizontal, 16)
@@ -707,20 +752,22 @@ struct AnalyticsView: View {
         .alert("Plan Strength Score", isPresented: $showingPlanStrengthInfo) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("One point per full plan cycle. For each workout in the cycle, we take each exercise’s best set and estimate 1RM (weight × (1 + reps/30)). Only rep exercises contribute; distance and time are excluded. The score is the sum of those estimates across the cycle. Big lifts naturally contribute more.")
+            Text("One point per full plan cycle. For each workout in the cycle, we take each exercise’s best set and estimate 1RM (weight × (1 + reps/30)). Only rep exercises with strength estimates enabled contribute. Total and per-dumbbell entry use the same combined load. New per-side records use the average of both side estimates in each complete pair, then the best pair. Earlier each-side records retain their original best-side scale. This is a product score, not a measurement of overall strength; compare cycles with the same exercises and logging conventions.")
         }
         .alert("Plan Volume", isPresented: $showingPlanVolumeInfo) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("One point per full plan cycle. Total volume is the sum of effective load × reps across all sets and exercises in that cycle, shown in kg·reps or lb·reps. Only rep exercises contribute; distance and time are excluded. Bodyweight logs retain their recorded bodyweight factor. Cycles use current template membership.")
+            Text("One point per full plan cycle. Total volume is the sum of effective load × reps across all sets and exercises in that cycle, shown in kg·reps or lb·reps. Only rep exercises contribute; distance and time are excluded. Each-side sets count the actual work from both sides once. Cable weights are the recorded machine settings. Bodyweight logs retain their recorded bodyweight factor. Cycles use current template membership.")
         }
     }
 
+    private var planStrengthPoints: [PlanMetricPoint] { planSeries.filter(\.hasStrengthData) }
+
     @ViewBuilder private func planInterpretation(volume: Bool) -> some View {
-        if let latest = planSeries.last {
+        if let latest = (volume ? planSeries : planStrengthPoints).last {
             Text("\(weightUnit.format(volume ? latest.volume : latest.strengthScore)) \(weightUnit.symbol)\(volume ? "·reps" : "")")
                 .font(HomeTheme.font(26, weight: "DemiBold", relativeTo: .title2))
-            let pair = Array(planSeries.suffix(2))
+            let pair = Array((volume ? planSeries : planStrengthPoints).suffix(2))
             if pair.count == 2, AnalyticsOverview.comparable(pair),
                let change = AnalyticsOverview.percentage(from: volume ? pair[0].volume : pair[0].strengthScore,
                                                          to: volume ? pair[1].volume : pair[1].strengthScore) {
@@ -860,10 +907,11 @@ struct AnalyticsView: View {
     }
 
     private var strengthChart: some View {
-        Chart(planSeries) { point in
+        Chart(planStrengthPoints) { point in
             LineMark(
                 x: .value("Date", point.date),
-                y: .value("Strength", weightUnit.fromKg(point.strengthScore))
+                y: .value("Strength", weightUnit.fromKg(point.strengthScore)),
+                series: .value("Calculation and routine", point.signature)
             )
             .foregroundStyle(HomeTheme.orange)
             PointMark(
@@ -1181,7 +1229,7 @@ struct AnalyticsView: View {
         guard let selectedExerciseId,
               let definition = definitions.first(where: { $0.id == selectedExerciseId }) else {
             exerciseSeries = []
-            bestRecentSet = nil
+            bestRecentSet = nil; bestRecentPairSummary = nil
             return
         }
 
@@ -1195,20 +1243,31 @@ struct AnalyticsView: View {
         if resetLoad || (selectedLoad != nil && !measuredSamples.contains(where: { $0.type == trackingType && $0.totalKg == selectedLoad })) {
             selectedLoad = measuredSamples.filter { $0.type == trackingType && $0.date <= snapshotNow }.max(by: { $0.date < $1.date })?.totalKg
         }
-        let logs = allLogs.filter { $0.eligibleForDetailedStrength }
+        let repHistory = allLogs.filter { $0.trackingType == .reps && $0.session?.isCompleted == true && $0.hasRecordedSets }
+        availableRepModes = RepAnalyticsMode.allCases.filter { value in repHistory.contains { $0.repAnalyticsMode == value } }
+        if availableRepModes.isEmpty { availableRepModes = [.total] }
+        if resetLoad || !availableRepModes.contains(selectedRepMode) { selectedRepMode = repHistory.last?.repAnalyticsMode ?? .total }
+        let logs = allLogs.filter { $0.eligibleForDetailedStrength && $0.repAnalyticsMode == selectedRepMode }
         let eligible = logs.filter { log in
             guard let session = log.session, session.isCompleted,
                   let reps = log.bestSet?.reps, reps > 0 else { return false }
             return session.date >= period.start(now: snapshotNow, calendar: SummitClock.calendar) && session.date <= snapshotNow && log.estimatedOneRepMax.isFinite
         }
         if let best = eligible.max(by: { $0.estimatedOneRepMax < $1.estimatedOneRepMax }), let date = best.session?.date, let reps = best.bestSet?.reps {
-            bestRecentSet = (best.effectiveLoad, reps, date)
-        } else { bestRecentSet = nil }
+            if best.pairedStrengthPerformance != nil {
+                bestRecentPairSummary = best.strengthSetSummary(unit: weightUnit)
+                bestRecentSet = nil
+            } else {
+                bestRecentPairSummary = nil
+                bestRecentSet = (best.sideStrengthPerformance?.weight ?? best.effectiveLoad, best.hasSeparateSides ? (best.sideStrengthPerformance?.reps ?? reps) : reps, date)
+            }
+        } else { bestRecentSet = nil; bestRecentPairSummary = nil }
         let points = logs.compactMap { log -> ExerciseMetricPoint? in
             guard let session = log.session, session.isCompleted else { return nil }
             return ExerciseMetricPoint(
                 date: session.date,
-                oneRepMax: log.estimatedOneRepMax
+                oneRepMax: log.estimatedOneRepMax,
+                details: log.strengthSetSummary(unit: weightUnit)
             )
         }
         exerciseSeries = points.filter { $0.date >= period.start(now: snapshotNow, calendar: SummitClock.calendar) && $0.date <= snapshotNow }.sorted(by: { $0.date < $1.date })
@@ -1240,7 +1299,7 @@ struct AnalyticsView: View {
     }
 
     private var planStrengthDomain: ClosedRange<Double> {
-        let values = planSeries.map { weightUnit.fromKg($0.strengthScore) }
+        let values = planStrengthPoints.map { weightUnit.fromKg($0.strengthScore) }
         guard let minValue = values.min(), let maxValue = values.max() else {
             return 0...1
         }
@@ -1402,12 +1461,15 @@ private struct ExerciseMetricPoint: Identifiable {
     let id = UUID()
     let date: Date
     let oneRepMax: Double
+    let details: String
 }
 
 
+#if DEBUG
 #Preview {
     NavigationStack {
         AnalyticsView()
             .modelContainer(ModelContainer.preview)
     }
 }
+#endif

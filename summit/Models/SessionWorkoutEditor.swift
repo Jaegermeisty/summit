@@ -63,7 +63,9 @@ enum SessionWorkoutEditor {
             let snapshots = [last.session?.currentWorkout, last.session?.originalWorkout].compactMap { $0 }
             if let entry = snapshots.flatMap(\.entries).first(where: { $0.id == last.sessionEntryId && $0.setup.normalizedName == normalized && $0.setup.trackingType == type }) { setup = entry.setup }
             setup.name = name; setup.trackingType = type; setup.weight = last.weight
+            setup.repCalculationVersion = last.repCalculationVersion
             setup.sets = last.recordedSetCount; setup.weightBasis = last.weightBasis
+            setup.repEntryMode = last.repEntryMode == .total ? nil : last.repEntryMode; setup.strengthEstimateEnabled = last.strengthEstimateEnabled
             setup.usesBodyweight = last.usesBodyweight; setup.bodyweight = last.bodyweightKg; setup.bodyweightFactor = last.bodyweightFactor
         } else if template == nil {
             if let definition = ((try? context.fetch(FetchDescriptor<ExerciseDefinition>())) ?? []).first(where: { $0.normalizedName == normalized }) {
@@ -139,6 +141,62 @@ enum SessionWorkoutEditor {
         catch { backup.restore(); log.session?.currentWorkoutData = previousData; throw error }
     }
 
+    struct RemovedSet: Identifiable {
+        let id = UUID()
+        let logId: UUID
+        let definitionId: UUID
+        let trackingType: ExerciseTrackingType
+        let mode: RepEntryMode
+        let index: Int
+        let value: Double
+        let sides: SideSet?
+        let remainingCount: Int
+    }
+
+    /// Keep measurements and their optional left/right details aligned when indices shift.
+    @discardableResult static func removeSet(at index: Int, from log: ExerciseLog, in context: ModelContext,
+                                             save: Save = { try $0.save() }) throws -> RemovedSet {
+        guard !log.isRetained, log.setCount > 1, log.setValues.indices.contains(index) else { throw EditingError.missingEntry }
+        let removed = RemovedSet(logId: log.id, definitionId: log.definition.id, trackingType: log.trackingType, mode: log.repEntryMode, index: index, value: log.setValues[index], sides: log.sideSets[index], remainingCount: log.setCount - 1)
+        try mutateSets(of: log, in: context, save: save) {
+            var values = log.setValues; values.remove(at: index); log.setValues = values
+            log.sideSets = Dictionary(uniqueKeysWithValues: log.sideSets.compactMap { key, value in
+                key == index ? nil : (key > index ? key - 1 : key, value)
+            })
+        }
+        return removed
+    }
+
+    static func restoreSet(_ removed: RemovedSet, to log: ExerciseLog, in context: ModelContext,
+                           save: Save = { try $0.save() }) throws {
+        guard !log.isRetained, log.id == removed.logId, log.definition.id == removed.definitionId,
+              log.trackingType == removed.trackingType, log.repEntryMode == removed.mode, log.setCount == removed.remainingCount,
+              removed.index <= log.setCount else { throw EditingError.missingEntry }
+        try mutateSets(of: log, in: context, save: save) {
+            var values = log.setValues; values.insert(removed.value, at: removed.index); log.setValues = values
+            var sides = Dictionary(uniqueKeysWithValues: log.sideSets.map { key, value in
+                (key >= removed.index ? key + 1 : key, value)
+            })
+            sides[removed.index] = removed.sides; log.sideSets = sides
+        }
+    }
+
+    private static func mutateSets(of log: ExerciseLog, in context: ModelContext, save: Save, mutation: () -> Void) throws {
+        let backup = LogBackup(log)
+        let previousDraft = log.session?.currentWorkoutData
+        do {
+            mutation()
+            if let session = log.session, !session.isCompleted {
+                guard var draft = session.currentWorkout, let id = log.sessionEntryId,
+                      let index = draft.entries.firstIndex(where: { $0.id == id }) else { throw EditingError.damagedDraft }
+                draft.entries[index].setup.sets = log.setCount; session.currentWorkout = draft
+            }
+            try save(context)
+        } catch {
+            backup.restore(); log.session?.currentWorkoutData = previousDraft; throw error
+        }
+    }
+
     static func promotionBlockReason(for session: WorkoutSession, in context: ModelContext) -> String? {
         guard let original = session.originalWorkout else { return "The original setup is unavailable." }
         guard let workout = DataHelpers.workout(with: session.workoutTemplateId, in: context) else {
@@ -202,6 +260,8 @@ enum SessionWorkoutEditor {
         let definition = ExerciseDefinition(name: name); context.insert(definition); return (definition, true)
     }
     private static func configure(_ log: ExerciseLog, from setup: ExerciseSetupDraft, definition: ExerciseDefinition) {
+        log.repCalculationVersion = setup.repCalculationVersion
+        log.sideSetsData = nil; log.repEntryMode = setup.sideMode; log.strengthEstimateEnabled = setup.strengthEstimateEnabled
         log.definition = definition; log.trackingType = setup.trackingType; log.weightBasis = setup.weightBasis
         log.weight = setup.weight; log.usesBodyweight = setup.trackingType == .reps && setup.usesBodyweight
         log.bodyweightKg = setup.bodyweight; log.bodyweightFactor = setup.bodyweightFactor
@@ -217,13 +277,19 @@ enum SessionWorkoutEditor {
         let reps: Data?, distances: Data?, durations: Data?
         let notes: String?, type: String?, basis: String?
         let entry: UUID?, retained: Bool?, order: Int
+        let version: Int?
+        let sideData: Data?, sideMode: String?, strengthEnabled: Bool?
         init(_ log: ExerciseLog) {
+            version = log.repCalculationVersion
+            sideData = log.sideSetsData; sideMode = log.repEntryModeRaw; strengthEnabled = log.strengthEstimateEnabled
             self.log = log; definition = log.definition; weight = log.weight; bodyweight = log.bodyweightKg; factor = log.bodyweightFactor
             usesBodyweight = log.usesBodyweight; reps = log.repsData; distances = log.distancesData; durations = log.durationsData
             notes = log.notes; type = log.trackingTypeRaw; basis = log.weightBasisRaw
             entry = log.sessionEntryId; retained = log.retainedForHistory; order = log.orderIndex
         }
         func restore() {
+            log.repCalculationVersion = version
+            log.sideSetsData = sideData; log.repEntryModeRaw = sideMode; log.strengthEstimateEnabled = strengthEnabled
             log.definition = definition; log.weight = weight; log.bodyweightKg = bodyweight; log.bodyweightFactor = factor
             log.usesBodyweight = usesBodyweight; log.repsData = reps; log.distancesData = distances; log.durationsData = durations
             log.notes = notes; log.trackingTypeRaw = type; log.weightBasisRaw = basis
@@ -234,7 +300,9 @@ enum SessionWorkoutEditor {
         let exercise: Exercise, definition: ExerciseDefinition, setup: ExerciseSetupDraft, order: Int
         let bodyweight: Double?, factor: Double?, usesBodyweight: Bool?, type: String?, basis: String?
         let distance: Double?, duration: Int?, notes: String?
+        let sideMode: String?, strengthEnabled: Bool?
         init(_ exercise: Exercise) {
+            sideMode = exercise.repEntryModeRaw; strengthEnabled = exercise.strengthEstimateEnabled
             self.exercise = exercise; definition = exercise.definition; setup = ExerciseSetupDraft(exercise); order = exercise.orderIndex
             bodyweight = exercise.bodyweightKgOverride; factor = exercise.bodyweightFactorOverride; usesBodyweight = exercise.usesBodyweightOverride
             type = exercise.trackingTypeRaw; basis = exercise.weightBasisRaw
@@ -245,6 +313,7 @@ enum SessionWorkoutEditor {
             exercise.bodyweightKgOverride = bodyweight; exercise.bodyweightFactorOverride = factor; exercise.usesBodyweightOverride = usesBodyweight
             exercise.trackingTypeRaw = type; exercise.weightBasisRaw = basis
             exercise.targetDistanceMeters = distance; exercise.targetDurationSeconds = duration; exercise.notes = notes
+            exercise.repEntryModeRaw = sideMode; exercise.strengthEstimateEnabled = strengthEnabled
         }
     }
 }

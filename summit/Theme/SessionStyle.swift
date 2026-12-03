@@ -11,6 +11,7 @@ enum SessionInput: Hashable {
     case weight(UUID)
     case bodyweight(UUID)
     case reps(UUID, Int)
+    case sideReps(UUID, Int, Bool)
     case distance(UUID, Int)
     case minutes(UUID, Int)
     case seconds(UUID, Int)

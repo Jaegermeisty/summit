@@ -30,11 +30,65 @@ enum ScreenshotFixture {
     }()
     static let container: ModelContainer = {
         do {
+            if scenario.hasPrefix("independent-") { return try makeSideContainer(independent: true) }
+            if scenario.hasPrefix("side-") { return try makeSideContainer(dumbbellFirst: scenario.contains("dumbbell")) }
             if scenario.hasPrefix("editing-") { return try makeEditingContainer(recorded: scenario.contains("recorded")) }
-            return try scenario.hasPrefix("tracking-") ? makeTrackingContainer() : makeContainer(includeDraft: scenario == "session")
+            return try (scenario.hasPrefix("tracking-") || scenario.hasPrefix("measured-")) ? makeTrackingContainer() : makeContainer(includeDraft: scenario == "session")
         }
         catch { fatalError("Screenshot fixture failed: \(error)") }
     }()
+
+    static func makeSideContainer(dumbbellFirst: Bool = false, independent: Bool = false) throws -> ModelContainer {
+        let schema = Schema([WorkoutPlan.self, Workout.self, PlanPhase.self, ExerciseDefinition.self,
+                             Exercise.self, WorkoutSession.self, ExerciseLog.self, BodyWeightLog.self])
+        let container = try ModelContainer(for: schema, configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)])
+        let context = container.mainContext
+        let plan = WorkoutPlan(id: id(1), name: "My training", isActive: true); context.insert(plan)
+        let workout = Workout(id: id(10), name: "Pull day", planId: plan.id); context.insert(workout)
+        var specs: [(String, Double, RepEntryMode, Int, Int)] = [
+            ("Half-kneeling single-arm cable row", 25, .eachSide, 10, 15),
+            ("Dumbbell wrist curl", 10, .eachSide, 12, 15),
+            ("Dumbbell reverse wrist curl", 4, .eachSide, 12, 15),
+            ("Cable rope face pull", 20, .total, 12, 15),
+            ("Bent-over barbell row", 60, .total, 8, 12),
+            ("Pull-up", 0, .total, 6, 10),
+            ("EZ-bar 21s curl", 20, .total, 21, 21)
+        ]
+        if independent {
+            specs[0] = ("Bulgarian split squat", 36, .eachSide, 8, 10)
+            specs[1] = ("Incline dumbbell press", 36, .total, 8, 12)
+        }
+        if dumbbellFirst { specs.swapAt(0, 1) }
+        for (index, spec) in specs.enumerated() {
+            let definition = ExerciseDefinition(name: spec.0, usesBodyweight: spec.0 == "Pull-up", lastBodyweightKg: 80)
+            context.insert(definition)
+            context.insert(Exercise(definition: definition, targetWeight: spec.1, targetRepsMin: spec.3, targetRepsMax: spec.4,
+                                    numberOfSets: 3, orderIndex: index, workout: workout,
+                                    weightBasis: independent && index < 2 ? .perHand : .total, repEntryMode: spec.2,
+                                    strengthEstimateEnabled: spec.0.contains("21s") ? false : nil, repCalculationVersion: independent ? 2 : nil))
+        }
+        // A second dumbbell example is available through normal name suggestions.
+        let bench = ExerciseDefinition(name: "Dumbbell bench press"); context.insert(bench)
+        context.insert(Exercise(definition: bench, targetWeight: 20, targetRepsMin: 8, targetRepsMax: 12, numberOfSets: 3, orderIndex: 7, workout: workout, repEntryMode: .eachSide))
+        for week in 1...4 {
+            let date = SummitClock.now.addingTimeInterval(Double(-week * 7 * 86400))
+            let session = WorkoutSession(date: date, isCompleted: true, completedAt: date.addingTimeInterval(2700), workoutTemplateId: workout.id,
+                                         workoutTemplateName: workout.name, workoutPlanId: plan.id, workoutPlanName: plan.name)
+            context.insert(session)
+            for exercise in workout.exercises {
+                let values = exercise.name.contains("21s") ? [21,21,21] : (exercise.name == "Pull-up" ? [8,7,6] : [12,12,10])
+                context.insert(ExerciseLog(definition: exercise.definition, weight: exercise.targetWeight, reps: values,
+                                           usesBodyweight: exercise.usesBodyweight, bodyweightKg: 80, orderIndex: exercise.orderIndex,
+                                           session: session, weightBasis: exercise.weightBasis, repEntryMode: exercise.repEntryMode, strengthEstimateEnabled: exercise.strengthEstimateEnabled, repCalculationVersion: exercise.repCalculationVersion))
+            }
+        }
+        let active = DataHelpers.startSession(for: workout, in: context)
+        let logs = DataHelpers.logs(for: active, in: context)
+        active.id = id(9999); logs.forEach { $0.sessionId = active.id }
+        logs.first?.reps = independent ? [0,0,0] : [12,11,0]
+        active.timingStartedAt = Date().addingTimeInterval(-900); active.timingStatus = "confirmed"
+        try context.save(); return container
+    }
 
     static func makeEditingContainer(recorded: Bool) throws -> ModelContainer {
         let schema = Schema([WorkoutPlan.self, Workout.self, PlanPhase.self, ExerciseDefinition.self,
@@ -86,11 +140,13 @@ enum ScreenshotFixture {
                                          workoutTemplateName: workout.name, workoutPlanId: plan.id, workoutPlanName: plan.name)
             context.insert(session)
             for exercise in exercises {
-                context.insert(ExerciseLog(definition: exercise.definition, weight: exercise.targetWeight, reps: exercise.trackingType == .reps ? [8, 7, 6] : [],
+                let fixedRoute = scenario.hasPrefix("measured-")
+                let sampleWeight = fixedRoute && exercise.trackingType == .distance ? Double([40, 40, 50, 50, 60, 60, 60, 70][index]) : exercise.targetWeight
+                context.insert(ExerciseLog(definition: exercise.definition, weight: sampleWeight, reps: exercise.trackingType == .reps ? [8, 7, 6] : [],
                                            usesBodyweight: exercise.trackingType == .reps, bodyweightKg: 75, orderIndex: exercise.orderIndex, session: session,
                                            trackingType: exercise.trackingType, weightBasis: exercise.weightBasis,
-                                           distances: exercise.trackingType == .distance ? [Double(25 + index * 3), 30, 25] : [],
-                                           durations: exercise.trackingType == .time ? [35 + index * 2, 40, 30] : []))
+                                           distances: exercise.trackingType == .distance ? (fixedRoute ? Array(repeating: index < 6 ? 40 : 60, count: 3) : [Double(25 + index * 3), 30, 25]) : [],
+                                           durations: exercise.trackingType == .time ? (fixedRoute ? Array(repeating: 30 + index * 5, count: 3) : [35 + index * 2, 40, 30]) : []))
             }
         }
         let active = DataHelpers.startSession(for: workout, in: context)
@@ -166,8 +222,12 @@ struct ScreenshotRootView: View {
     var body: some View {
         Group {
             switch ScreenshotFixture.scenario {
-            case "session", "tracking-session", "tracking-session-large", "editing-session", "editing-session-recorded", "editing-session-large":
+            case "session", "tracking-session", "tracking-session-large", "editing-session", "editing-session-recorded", "editing-session-large", "side-session-cable", "side-session-dumbbell", "side-session-large", "independent-session", "independent-session-large":
                 NavigationStack { WorkoutSessionView(session: session, workout: workout) }
+            case "side-create-dumbbell", "side-create-cable", "independent-create", "independent-create-large":
+                NavigationStack { CreateExerciseView(workout: workout) }
+            case "side-analytics", "independent-analytics":
+                NavigationStack { AnalyticsView() }
             case "tracking-create":
                 NavigationStack { CreateExerciseView(workout: workout) }
             case "tracking-edit":
@@ -176,7 +236,7 @@ struct ScreenshotRootView: View {
                 NavigationStack { WorkoutDetailView(workout: workout) }
             case "plan":
                 NavigationStack { WorkoutPlanDetailView(plan: plan) }
-            case "overview", "exercise", "plan-progress", "tracking-analytics":
+            case "overview", "exercise", "plan-progress", "tracking-analytics", "measured-distance", "measured-time":
                 NavigationStack { AnalyticsView() }
             case "history":
                 NavigationStack { HistoryView(showsCloseButton: false) }

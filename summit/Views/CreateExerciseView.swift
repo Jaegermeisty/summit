@@ -24,6 +24,8 @@ struct CreateExerciseView: View {
     }
 }
 
+#if DEBUG
 #Preview {
     CreateExerciseView(workout: Workout(name: "Push Day", orderIndex: 0)).modelContainer(ModelContainer.preview)
 }
+#endif

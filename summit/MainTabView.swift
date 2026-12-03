@@ -115,9 +115,11 @@ struct MainTabView: View {
     }
 }
 
+#if DEBUG
 #Preview {
     MainTabView()
         .modelContainer(ModelContainer.preview)
         .environmentObject(PurchaseManager())
         .environmentObject(ClipboardStore())
 }
+#endif

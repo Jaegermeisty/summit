@@ -54,6 +54,7 @@ struct PlanMetricPoint: Identifiable {
     var signature: String = ""
     var contributions: [String: Double] = [:]
     var reliable = false
+    var hasStrengthData = true
 }
 
 struct AnalyticsPlanSample {

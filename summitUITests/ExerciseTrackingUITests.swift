@@ -101,6 +101,9 @@ final class ExerciseTrackingUITests: XCTestCase {
 
     @MainActor func testAnalyticsAndCompletedHistory() {
         let app = launch("tracking-analytics")
+        XCTAssertTrue(app.buttons["Distance"].waitForExistence(timeout: 10))
+        for _ in 0..<4 where !app.buttons["Distance"].isHittable { app.swipeUp() }
+        app.buttons["Distance"].tap()
         XCTAssertTrue(app.buttons["Weight filter"].waitForExistence(timeout: 10))
         for _ in 0..<4 where !app.buttons["Weight filter"].isHittable { app.swipeUp() }
         capture(app, "tracking-analytics")

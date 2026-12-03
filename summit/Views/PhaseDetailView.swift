@@ -470,7 +470,9 @@ struct PhaseDetailView: View {
                         targetDurationSeconds: exercise.targetDurationSeconds,
                         usesBodyweight: exercise.usesBodyweight,
                         bodyweightFactor: exercise.bodyweightFactor,
-                        bodyweightKg: exercise.bodyweightKg
+                        bodyweightKg: exercise.bodyweightKg,
+                    repEntryMode: exercise.repEntryMode,
+                    strengthEstimateEnabled: exercise.strengthEstimateEnabled, repCalculationVersion: exercise.repCalculationVersion
                     )
                 }
             return WorkoutTemplate(name: workout.name, notes: workout.notes, exercises: exercises)
@@ -510,7 +512,9 @@ struct PhaseDetailView: View {
                     targetDurationSeconds: exercise.targetDurationSeconds,
                     usesBodyweight: exercise.usesBodyweight,
                     bodyweightFactor: exercise.bodyweightFactor,
-                    bodyweightKg: exercise.bodyweightKg
+                    bodyweightKg: exercise.bodyweightKg,
+                    repEntryMode: exercise.repEntryMode,
+                    strengthEstimateEnabled: exercise.strengthEstimateEnabled, repCalculationVersion: exercise.repCalculationVersion
                 )
                 modelContext.insert(newExercise)
             }
@@ -638,6 +642,7 @@ struct PhaseDetailView: View {
     }
 }
 
+#if DEBUG
 #Preview {
     NavigationStack {
         PhaseDetailView(phase: PlanPhase(name: "Phase 1"), plan: WorkoutPlan(name: "Push Pull Legs"))
@@ -645,3 +650,4 @@ struct PhaseDetailView: View {
             .environmentObject(ClipboardStore())
     }
 }
+#endif

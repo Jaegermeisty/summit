@@ -28,6 +28,14 @@ final class Exercise {
     var bodyweightFactor: Double { bodyweightFactorOverride ?? definition.bodyweightFactor }
     var bodyweightKg: Double { bodyweightKgOverride ?? definition.lastBodyweightKg }
 
+    /// nil preserves the original each-side interpretation in existing stores.
+    var repCalculationVersion: Int?
+    var repEntryModeRaw: String?
+    var strengthEstimateEnabled: Bool?
+    var repEntryMode: RepEntryMode {
+        get { trackingType == .reps && !usesBodyweight ? (RepEntryMode(rawValue: repEntryModeRaw ?? "") ?? .total) : .total }
+        set { repEntryModeRaw = newValue.rawValue }
+    }
     var trackingTypeRaw: String?
     var weightBasisRaw: String?
     var targetDistanceMeters: Double?
@@ -38,13 +46,16 @@ final class Exercise {
         set { trackingTypeRaw = newValue.rawValue }
     }
     var weightBasis: ExerciseWeightBasis {
-        get { trackingType == .reps ? .total : (ExerciseWeightBasis(rawValue: weightBasisRaw ?? "") ?? .total) }
+        get { trackingType == .reps && (usesBodyweight || repCalculationVersion != 2) ? .total : (ExerciseWeightBasis(rawValue: weightBasisRaw ?? "") ?? .total) }
         set { weightBasisRaw = newValue.rawValue }
     }
-    var historyKey: String { normalizedName + "|" + trackingType.rawValue }
+    var repAnalyticsMode: RepAnalyticsMode {
+        repEntryMode == .eachSide ? (repCalculationVersion == 2 ? .perSide : .legacyEachSide) : .total
+    }
+    var historyKey: String { normalizedName + "|" + trackingType.rawValue + repAnalyticsMode.historySuffix }
     var targetSummary: String {
         switch trackingType {
-        case .reps: return "\(targetRepsMin)-\(targetRepsMax) reps"
+        case .reps: return "\(targetRepsMin)-\(targetRepsMax) reps" + (repEntryMode == .eachSide ? " each side" : "")
         case .distance: return trackingType.formatted(targetDistanceMeters ?? 0)
         case .time: return trackingType.formatted(Double(targetDurationSeconds ?? 0))
         }
@@ -70,8 +81,14 @@ final class Exercise {
         targetDurationSeconds: Int? = nil,
         usesBodyweight: Bool? = nil,
         bodyweightFactor: Double? = nil,
-        bodyweightKg: Double? = nil
+        bodyweightKg: Double? = nil,
+        repEntryMode: RepEntryMode = .total,
+        strengthEstimateEnabled: Bool? = nil,
+        repCalculationVersion: Int? = nil
     ) {
+        self.repCalculationVersion = repCalculationVersion
+        self.repEntryModeRaw = repEntryMode == .total ? nil : repEntryMode.rawValue
+        self.strengthEstimateEnabled = strengthEstimateEnabled
         self.id = id
         self.definition = definition
         self.createdAt = createdAt

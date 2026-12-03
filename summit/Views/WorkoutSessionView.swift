@@ -31,6 +31,7 @@ struct WorkoutSessionView: View {
     @State private var timingReviewedAt: Date?
     @State private var showingTimingSaveError = false
     @State private var showingEmptySessionAlert = false
+    @State private var showingPendingSidesAlert = false
     @State private var editingExercise: EditingExercise?
     @State private var sessionError: String?
     @State private var discardFailed = false
@@ -182,6 +183,10 @@ struct WorkoutSessionView: View {
         } message: {
             Text("Your original start time and logged sets have been kept. Please try again.")
         }
+        .alert("Some sides are still pending", isPresented: $showingPendingSidesAlert) {
+            Button("Keep logging", role: .cancel) { }
+            Button("Finish with recorded sides") { showingDurationReview = true }
+        } message: { Text("Only the sides you recorded will count. Blank sides will stay marked as pending in history.") }
         .alert("No sets recorded", isPresented: $showingEmptySessionAlert) {
             Button("Keep viewing", role: .cancel) { }
             Button("Discard session", role: .destructive) { discardEmptySession() }
@@ -243,7 +248,7 @@ struct WorkoutSessionView: View {
         let totalSets = logs.reduce(0) { $0 + $1.sessionPlannedSetCount }
         guard totalSets > 0 else { return 0 }
         let completedSets = logs.reduce(0) { count, log in
-            count + log.recordedSetCount
+            count + log.completedSetCount
         }
         return Double(completedSets) / Double(totalSets)
     }
@@ -253,7 +258,7 @@ struct WorkoutSessionView: View {
     }
 
     private var sessionControlBar: some View {
-        let recorded = logs.reduce(0) { $0 + $1.recordedSetCount }
+        let recorded = logs.reduce(0) { $0 + $1.completedSetCount }
         let total = logs.reduce(0) { $0 + $1.sessionPlannedSetCount }
         let compact = focusedInput != nil || dynamicTypeSize.isAccessibilitySize
         return VStack(alignment: .leading, spacing: 0) {
@@ -279,7 +284,8 @@ struct WorkoutSessionView: View {
                         return
                     }
                     reviewEnd = session.isCompleted ? (session.completedAt ?? .now) : .now
-                    showingDurationReview = true
+                    if !session.isCompleted && logs.contains(where: { $0.hasPendingSides }) { showingPendingSidesAlert = true }
+                    else { showingDurationReview = true }
                 } label: {
                     Image(systemName: session.isCompleted ? "clock" : "flag")
                         .font(.system(size: 23, weight: .regular))
@@ -530,6 +536,12 @@ struct ExerciseLogRowView: View {
     @State private var expanded: Bool
     @State private var showingExerciseHistory = false
     @State private var showingSetSaveError = false
+    @State private var editingSideSet: SideSetRequest?
+    @State private var pendingRemoval: Int?
+    @State private var showingRemoveConfirmation = false
+    @State private var removedSet: SessionWorkoutEditor.RemovedSet?
+    @State private var setEditError: String?
+    private struct SideSetRequest: Identifiable { let index: Int; var id: Int { index } }
 
     init(log: ExerciseLog, lastLog: ExerciseLog?, repRange: String?, exerciseNotes: String?, focusedInput: FocusState<SessionInput?>.Binding, onReplace: (() -> Void)? = nil) {
         self.log = log
@@ -656,11 +668,15 @@ struct ExerciseLogRowView: View {
                         weightEntry("Bodyweight", binding: bodyweightBinding, field: .bodyweight(log.id))
                         HomeTheme.divider.opacity(0.5).frame(height: 0.5).padding(.horizontal, 14)
                     }
-                    weightEntry(log.usesBodyweight ? "External weight" : (log.weightBasis == .perHand ? "Weight per hand" : "Weight for all sets"), binding: externalWeightBinding, field: .weight(log.id))
+                    weightEntry((log.hasSeparateSides && !log.usesIndependentRepSetup) ? "Weight per side" : (log.usesBodyweight ? "External weight" : (log.weightBasis == .perHand ? (log.trackingType == .reps ? "Weight per dumbbell" : "Weight per hand") : "Weight for all sets")), binding: externalWeightBinding, field: .weight(log.id))
                 }
                 .background(HomeTheme.peach.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
+                if log.hasSeparateSides && !log.usesIndependentRepSetup {
+                    Text("Enter reps after both sides. Use L/R if they differ.")
+                        .font(HomeTheme.font(13)).foregroundStyle(HomeTheme.secondary)
+                }
                 if log.weightBasis == .perHand {
-                    Text(log.weightBasis.label(totalKg: log.weight, unit: weightUnit))
+                    Text(log.loadSummary(unit: weightUnit))
                         .font(HomeTheme.font(13)).foregroundStyle(HomeTheme.secondary)
                 }
 
@@ -669,8 +685,8 @@ struct ExerciseLogRowView: View {
                     HStack {
                         Text("SET")
                         Spacer()
-                        Text(log.trackingType == .distance ? "METRES" : log.trackingType.title.uppercased())
-                            .frame(width: log.trackingType == .time ? 140 : 96)
+                        Text(log.hasSeparateSides ? "REPS / SIDE" : (log.trackingType == .distance ? "METRES" : log.trackingType.title.uppercased()))
+                            .frame(width: log.hasSeparateSides ? 148 : (log.trackingType == .time ? 140 : 96))
                     }
                     .font(HomeTheme.font(10, weight: "DemiBold", relativeTo: .caption2))
                     .tracking(1.4)
@@ -678,33 +694,81 @@ struct ExerciseLogRowView: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
                     ForEach(log.sessionVisibleIndices, id: \.self) { index in
-                        let recorded = log.setValues[index] > 0
+                        let recorded = log.isSetComplete(index)
                         let setLayout = dynamicTypeSize.isAccessibilitySize
                             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
                             : AnyLayout(HStackLayout(spacing: 12))
+                        RemovableSetRow(canRemove: !log.isRetained && log.setCount > 1,
+                                        label: "Remove \(log.exerciseName), set \(index + 1)",
+                                        onRemove: { requestRemoval(index) }) {
                         setLayout {
                             Image(systemName: recorded ? "checkmark.circle.fill" : "circle")
                                 .font(.system(size: 19, weight: .regular))
                                 .foregroundStyle(recorded ? SessionStyle.evergreen : HomeTheme.divider)
                                 .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 3) {
+                                if log.hasSeparateSides && log.usesIndependentRepSetup && !log.isRetained {
+                                    Button {
+                                        focusedInput.wrappedValue = nil
+                                        editingSideSet = SideSetRequest(index: index)
+                                    } label: {
+                                        Text("Set \(index + 1)").frame(minHeight: 44)
+                                    }.buttonStyle(.plain).foregroundStyle(HomeTheme.link)
+                                        .accessibilityLabel("Details for \(log.exerciseName), set \(index + 1)")
+                                } else {
                                 Text("Set \(index + 1)")
                                     .font(HomeTheme.font(16, weight: "DemiBold"))
                                     .foregroundStyle(HomeTheme.ink)
-                                Text(log.weightBasis == .perHand ? "\(weightUnit.format(log.weight / 2)) \(weightUnit.symbol) per hand" : "\(weightUnit.format(log.weight)) \(weightUnit.symbol)")
+                                }
+                                if !log.hasSeparateSides || log.isRetained {
+                                Text(log.loadSummary(unit: weightUnit))
                                     .font(HomeTheme.font(12, relativeTo: .caption))
                                     .foregroundStyle(HomeTheme.secondary)
-                                    .accessibilityLabel("Exercise-wide external weight, " + log.weightBasis.label(totalKg: log.weight, unit: weightUnit))
+                                    .accessibilityLabel("Exercise-wide external weight, " + log.loadSummary(unit: weightUnit))
+                                }
                             }
                             Spacer(minLength: 4)
                             if log.isRetained {
-                                Text(log.trackingType.formatted(log.setValues[index]))
+                                Text(log.setSummary(at: index, unit: weightUnit))
                                     .font(HomeTheme.font(20, weight: "DemiBold"))
                                     .foregroundStyle(SessionStyle.evergreen)
+                            } else if log.hasSeparateSides && log.usesIndependentRepSetup {
+                                HStack(spacing: 8) {
+                                    inlineSideEntry(index: index, left: true)
+                                    inlineSideEntry(index: index, left: false)
+                                }.frame(width: dynamicTypeSize.isAccessibilitySize ? 220 : 148)
+                            } else if log.hasSeparateSides {
+                                VStack(alignment: .trailing, spacing: 2) {
+                                    if log.sideSets[index] != nil {
+                                        Button {
+                                            focusedInput.wrappedValue = nil; editingSideSet = SideSetRequest(index: index)
+                                        } label: {
+                                            Text(log.setSummary(at: index, unit: weightUnit))
+                                                .font(HomeTheme.font(15, weight: "DemiBold"))
+                                                .foregroundStyle(recorded ? SessionStyle.evergreen : HomeTheme.link)
+                                                .fixedSize(horizontal: false, vertical: true).frame(minHeight: 44)
+                                        }
+                                        .buttonStyle(.plain).accessibilityLabel("Edit sides for \(log.exerciseName), set \(index + 1)")
+                                    } else {
+                                        HStack(spacing: 8) {
+                                        setEntry(index: index, recorded: recorded)
+                                        Button {
+                                            focusedInput.wrappedValue = nil; editingSideSet = SideSetRequest(index: index)
+                                        } label: {
+                                            Text("L/R").font(HomeTheme.font(12, weight: "DemiBold")).foregroundStyle(HomeTheme.link)
+                                                .frame(minWidth: 44, minHeight: 44)
+                                                .background(HomeTheme.quietSurface, in: RoundedRectangle(cornerRadius: 9))
+                                        }
+                                        .buttonStyle(.plain).accessibilityLabel("Different sides for \(log.exerciseName), set \(index + 1)")
+                                        }
+                                    }
+                                }
                             } else { setEntry(index: index, recorded: recorded) }
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 6)
+                        }
+                        .accessibilityIdentifier("set-row-\(log.exerciseName)-\(index + 1)")
                         if index != log.setCount - 1 {
                             HomeTheme.divider.opacity(0.45).frame(height: 0.5).padding(.horizontal, 16)
                         }
@@ -713,9 +777,20 @@ struct ExerciseLogRowView: View {
                 .padding(.bottom, 10)
                 .background(HomeTheme.surface, in: RoundedRectangle(cornerRadius: 14))
                 .shadow(color: Color(hex: "#9F7646").opacity(0.08), radius: 10, y: 5)
+                if let removedSet, !log.isRetained {
+                    HStack {
+                        Text("Removed Set \(removedSet.index + 1)")
+                            .font(HomeTheme.font(13)).foregroundStyle(HomeTheme.secondary)
+                        Spacer()
+                        Button("Undo") { undoRemoval(removedSet) }
+                            .font(HomeTheme.font(14, weight: "DemiBold"))
+                            .foregroundStyle(HomeTheme.link).frame(minHeight: 44)
+                            .accessibilityLabel("Undo set removal from \(log.exerciseName)")
+                    }
+                }
                 if !log.isRetained {
                 Button {
-                    do { try SessionWorkoutEditor.addSet(to: log, in: modelContext) }
+                    do { try SessionWorkoutEditor.addSet(to: log, in: modelContext); removedSet = nil }
                     catch { showingSetSaveError = true }
                 } label: {
                     Label("Add Set", systemImage: "plus.circle")
@@ -731,6 +806,25 @@ struct ExerciseLogRowView: View {
         }
         .padding(16)
         .homeRaisedSurface()
+        .onChange(of: log.definition.id) { _, _ in removedSet = nil }
+        .onChange(of: log.trackingType) { _, _ in removedSet = nil }
+        .onChange(of: log.repEntryMode) { _, _ in removedSet = nil }
+        .onChange(of: log.isRetained) { _, _ in removedSet = nil }
+        .task(id: removedSet?.id) {
+            guard removedSet != nil else { return }
+            try? await Task.sleep(for: .seconds(8))
+            if !Task.isCancelled { removedSet = nil }
+        }
+        .alert("Remove recorded set?", isPresented: $showingRemoveConfirmation, presenting: pendingRemoval) { index in
+            Button("Remove set", role: .destructive) { removeSet(index); pendingRemoval = nil }
+            Button("Keep set", role: .cancel) { pendingRemoval = nil }
+        } message: { _ in Text("This removes the recorded results for this set, including any left/right results. You can Undo immediately afterward.") }
+        .alert("Couldn't change sets", isPresented: Binding(get: { setEditError != nil }, set: { if !$0 { setEditError = nil } })) {
+            Button("OK", role: .cancel) { setEditError = nil }
+        } message: { Text(setEditError ?? "Your previous sets and results have been kept. Please try again.") }
+        .sheet(item: $editingSideSet) { request in
+            SideSetEditor(log: log, index: request.index).environment(\.dynamicTypeSize, dynamicTypeSize)
+        }
         .sheet(isPresented: $showingExerciseHistory) {
             NavigationStack {
                 List {
@@ -762,6 +856,65 @@ struct ExerciseLogRowView: View {
         .onChange(of: log.weight) { _, _ in persist() }
         .onChange(of: log.bodyweightKg) { _, _ in persist() }
         .onChange(of: log.setValues) { _, _ in persist() }
+    }
+
+    private func inlineSideEntry(index: Int, left: Bool) -> some View {
+        let side = left ? log.sideSet(at: index).left : log.sideSet(at: index).right
+        return VStack(spacing: 4) {
+            Text(left ? "Left" : "Right").font(HomeTheme.font(11, relativeTo: .caption2))
+                .foregroundStyle(HomeTheme.secondary)
+            if side.notPerformed {
+                Button("Skipped") {
+                    focusedInput.wrappedValue = nil
+                    editingSideSet = SideSetRequest(index: index)
+                }.font(HomeTheme.font(12)).frame(minHeight: 44)
+                    .accessibilityLabel("\(left ? "Left" : "Right") skipped, edit set details")
+            } else {
+                measurementEntry(text: inlineSideBinding(index: index, left: left),
+                                 field: .sideReps(log.id, index, left),
+                                 label: "\(log.exerciseName), set \(index + 1), \(left ? "left" : "right") reps",
+                                 recorded: side.recorded)
+            }
+        }
+    }
+    private func inlineSideBinding(index: Int, left: Bool) -> Binding<String> {
+        Binding(get: {
+            let side = left ? log.sideSet(at: index).left : log.sideSet(at: index).right
+            return (side.reps ?? 0) > 0 ? String(side.reps!) : ""
+        }, set: { text in
+            let value: Int?
+            if text.isEmpty { value = nil }
+            else if let parsed = Int(text), parsed >= 0 { value = parsed }
+            else { return }
+            let previousReps = log.repsData; let previousSides = log.sideSetsData
+            let timing = (log.session?.date, log.session?.timingStartedAt, log.session?.timingStatus)
+            var pair = log.sideSet(at: index)
+            if left { pair.left.reps = value } else { pair.right.reps = value }
+            log.updateSideSet(pair, at: index)
+            if pair.hasRecordedWork, let session = log.session { SessionTimingLifecycle.recordFirstSet(in: session) }
+            do { try modelContext.save() }
+            catch {
+                log.repsData = previousReps; log.sideSetsData = previousSides
+                if let date = timing.0 { log.session?.date = date }
+                log.session?.timingStartedAt = timing.1; log.session?.timingStatus = timing.2
+                setEditError = "Your previous results have been kept. Please try entering the reps again."
+            }
+        })
+    }
+
+    private func requestRemoval(_ index: Int) {
+        guard !log.isRetained, log.setCount > 1 else { return }
+        focusedInput.wrappedValue = nil
+        if log.isSetRecorded(index) { pendingRemoval = index; showingRemoveConfirmation = true }
+        else { removeSet(index) }
+    }
+    private func removeSet(_ index: Int) {
+        do { removedSet = try SessionWorkoutEditor.removeSet(at: index, from: log, in: modelContext) }
+        catch { setEditError = "Your previous sets and results have been kept. Please try removing the set again." }
+    }
+    private func undoRemoval(_ removed: SessionWorkoutEditor.RemovedSet) {
+        do { try SessionWorkoutEditor.restoreSet(removed, to: log, in: modelContext); removedSet = nil }
+        catch { setEditError = "Couldn't undo the removal. Your current results have been kept. Please try again." }
     }
 
     private func weightEntry(_ title: String, binding: Binding<Double>, field: SessionInput) -> some View {
@@ -807,7 +960,7 @@ struct ExerciseLogRowView: View {
             .frame(width: dynamicTypeSize.isAccessibilitySize ? 220 : 140)
         } else {
             measurementEntry(text: bindingForSetText(index), field: log.trackingType == .reps ? .reps(log.id, index) : .distance(log.id, index),
-                             label: "\(log.exerciseName), set \(index + 1), \(log.trackingType == .distance ? "distance in metres" : "reps")", recorded: recorded)
+                             label: "\(log.exerciseName), set \(index + 1), \(log.trackingType == .distance ? "distance in metres" : (log.hasSeparateSides ? "reps each side" : "reps"))", recorded: recorded)
                 .frame(width: dynamicTypeSize.isAccessibilitySize ? 110 : 96)
         }
     }
@@ -928,6 +1081,7 @@ struct CompletionToastView: View {
     }
 }
 
+#if DEBUG
 #Preview {
     let plan = WorkoutPlan(name: "Push Pull Legs")
     let workout = Workout(name: "Push Day", orderIndex: 0, planId: plan.id)
@@ -964,3 +1118,4 @@ struct CompletionToastView: View {
             .environmentObject(PurchaseManager())
     }
 }
+#endif

@@ -40,6 +40,7 @@ extension ModelContainer {
         }
     }()
     
+    #if DEBUG
     /// Preview model container with sample data for development
     @MainActor
     static var preview: ModelContainer = {
@@ -183,4 +184,5 @@ extension ModelContainer {
             fatalError("Could not create preview ModelContainer: \(error)")
         }
     }()
+    #endif
 }

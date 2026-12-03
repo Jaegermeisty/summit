@@ -61,7 +61,9 @@ struct EditWorkoutPlanView: View {
     }
 }
 
+#if DEBUG
 #Preview {
     EditWorkoutPlanView(plan: WorkoutPlan(name: "Push Pull Legs"))
         .modelContainer(ModelContainer.preview)
 }
+#endif

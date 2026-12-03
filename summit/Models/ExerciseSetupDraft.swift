@@ -2,6 +2,13 @@ import Foundation
 
 /// Planned setup only. Results live exclusively in ExerciseLog.
 struct ExerciseSetupDraft: Codable, Equatable {
+    var repCalculationVersion: Int? = 2
+    var repEntryMode: RepEntryMode? = nil
+    var strengthEstimateEnabled: Bool? = nil
+    var sideMode: RepEntryMode {
+        get { trackingType == .reps && !usesBodyweight ? (repEntryMode ?? .total) : .total }
+        set { repEntryMode = newValue == .total ? nil : newValue }
+    }
     var name = ""
     var weight: Double = 0
     var sets = 3
@@ -18,6 +25,9 @@ struct ExerciseSetupDraft: Codable, Equatable {
 
     init() {}
     init(_ exercise: Exercise) {
+        repCalculationVersion = exercise.repCalculationVersion
+        repEntryMode = exercise.repEntryMode == .total ? nil : exercise.repEntryMode
+        strengthEstimateEnabled = exercise.strengthEstimateEnabled
         name = exercise.name; weight = exercise.targetWeight; sets = exercise.numberOfSets
         repsMin = exercise.targetRepsMin; repsMax = exercise.targetRepsMax
         trackingType = exercise.trackingType; weightBasis = exercise.weightBasis
@@ -34,7 +44,7 @@ struct ExerciseSetupDraft: Codable, Equatable {
     }
     var targetSummary: String {
         switch trackingType {
-        case .reps: return "\(repsMin)-\(repsMax) reps"
+        case .reps: return "\(repsMin)-\(repsMax) reps" + (sideMode == .eachSide ? " each side" : "")
         case .distance: return trackingType.formatted(distance)
         case .time: return trackingType.formatted(Double(duration))
         }
@@ -43,6 +53,8 @@ struct ExerciseSetupDraft: Codable, Equatable {
     /// different suggested load must not prompt to rewrite someone's usual targets.
     func sameConfiguration(as other: Self) -> Bool {
         normalizedName == other.normalizedName && trackingType == other.trackingType
+            && (sideMode != .eachSide || repCalculationVersion == other.repCalculationVersion)
+            && sideMode == other.sideMode && (strengthEstimateEnabled != false) == (other.strengthEstimateEnabled != false)
             && weightBasis == other.weightBasis && usesBodyweight == other.usesBodyweight
             && bodyweightFactor == other.bodyweightFactor && repsMin == other.repsMin && repsMax == other.repsMax
             && distance == other.distance && duration == other.duration && notes == other.notes
@@ -53,10 +65,13 @@ struct ExerciseSetupDraft: Codable, Equatable {
                               bodyweightFactor: bodyweightFactor, notes: notes.isEmpty ? nil : notes,
                               orderIndex: order, session: session, trackingType: trackingType, weightBasis: weightBasis,
                               distances: trackingType == .distance ? Array(repeating: 0, count: sets) : [],
-                              durations: trackingType == .time ? Array(repeating: 0, count: sets) : [])
+                              durations: trackingType == .time ? Array(repeating: 0, count: sets) : [],
+                              repEntryMode: sideMode, strengthEstimateEnabled: strengthEstimateEnabled, repCalculationVersion: repCalculationVersion)
         return log
     }
     func apply(to exercise: Exercise) {
+        exercise.repCalculationVersion = repCalculationVersion
+        exercise.repEntryMode = sideMode; exercise.strengthEstimateEnabled = strengthEstimateEnabled
         exercise.targetWeight = weight; exercise.numberOfSets = sets
         exercise.targetRepsMin = repsMin; exercise.targetRepsMax = repsMax
         exercise.trackingType = trackingType; exercise.weightBasis = weightBasis

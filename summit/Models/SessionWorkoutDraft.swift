@@ -26,7 +26,7 @@ struct SessionWorkoutDraft: Codable, Equatable {
             if !entry.setup.sameConfiguration(as: previous) { changes.append("Updated \(entry.setup.name) setup.") }
             let difference = entry.setup.sets - previous.sets
             if difference > 0 { changes.append("Added \(difference == 1 ? "one set" : "\(difference) sets") to \(entry.setup.name).") }
-            if difference < 0 { changes.append("Changed \(entry.setup.name) to \(entry.setup.sets) sets.") }
+            if difference < 0 { changes.append("Removed \(difference == -1 ? "one set" : "\(-difference) sets") from \(entry.setup.name).") }
             return changes
         }
     }
